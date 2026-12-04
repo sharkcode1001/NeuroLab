@@ -1,0 +1,57 @@
+using System;
+
+namespace NeuroLab.Learning;
+
+/// <summary>
+/// Converts environment rewards and optional teacher/oracle demonstrations into
+/// supervised target vectors compatible with 103KNN's TrainStep (Surrogate-Gradient + STDP).
+/// </summary>
+public static class RewardSystem
+{
+    /// <summary>
+    /// Builds a target activation vector in [0, 1] for 103KNN.
+    /// When an oracle target is provided and guidedMode is active, blends reward feedback with the oracle target.
+    /// Otherwise shapes targets purely from observed reward polarity.
+    /// </summary>
+    public static float[] BuildTargetVector(
+        int actionCount,
+        float[] currentOutputs,
+        int actionTaken,
+        float reward,
+        float[]? oracleTarget = null,
+        float oracleWeight = 0.85f)
+    {
+        var target = new float[actionCount];
+
+        if (oracleTarget != null && oracleTarget.Length == actionCount && oracleWeight > 0f)
+        {
+            for (int i = 0; i < actionCount; i++)
+            {
+                float baseVal = currentOutputs.Length == actionCount ? Math.Clamp(currentOutputs[i], 0f, 1f) : 0.2f;
+                target[i] = Math.Clamp(baseVal * (1f - oracleWeight) + oracleTarget[i] * oracleWeight, 0f, 1f);
+            }
+            return target;
+        }
+
+        // Pure reward-shaped target: reinforce positive actions, suppress negative actions
+        for (int i = 0; i < actionCount; i++)
+        {
+            float cur = currentOutputs.Length == actionCount ? Math.Clamp(currentOutputs[i], 0.05f, 0.95f) : 0.33f;
+            if (reward > 0f)
+            {
+                target[i] = i == actionTaken ? 1.0f : Math.Max(0.0f, cur * 0.25f);
+            }
+            else if (reward < -0.5f)
+            {
+                // Strong penalty (e.g. collision/miss): suppress taken action, elevate alternatives
+                target[i] = i == actionTaken ? 0.0f : Math.Min(1.0f, cur + 0.35f);
+            }
+            else
+            {
+                target[i] = i == actionTaken ? Math.Max(0.0f, cur - 0.15f) : cur;
+            }
+        }
+
+        return target;
+    }
+}
