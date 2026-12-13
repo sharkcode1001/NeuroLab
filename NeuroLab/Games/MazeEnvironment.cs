@@ -21,7 +21,7 @@ public sealed class MazeEnvironment : IGameEnvironment
     public string Description => "Procedural cyber-labyrinth to measure real-world generalization.";
     public int InputDim => 6;
     public int OutputDim => 3;
-    public string[] InputLabels => new[] { "Wall Front", "Wall Left", "Wall Right", "Exit Rel X", "Exit Rel Y", "Direction" };
+    public string[] InputLabels => new[] { "Wall Front", "Wall Left", "Wall Right", "Exit Ahead", "Exit Side", "Front Visited" };
     public string[] ActionLabels => new[] { "Forward", "Turn Left", "Turn Right" };
 
     public int Width { get; } = 15;
@@ -53,6 +53,8 @@ public sealed class MazeEnvironment : IGameEnvironment
     private int _mazeCounter;
     private int[,] _distToExit = new int[15, 15];
 
+    private int _consecutiveTurns;
+
     public void Reset(int? seed = null)
     {
         _mazeCounter++;
@@ -73,6 +75,7 @@ public sealed class MazeEnvironment : IGameEnvironment
         StepCount = 0;
         GemsCollected = 0;
         CurrentScore = 0;
+        _consecutiveTurns = 0;
         IsEpisodeOver = false;
 
         VisitCounts = new int[Width, Height];
@@ -213,17 +216,30 @@ public sealed class MazeEnvironment : IGameEnvironment
         int leftDir = (AgentDir + 3) % 4;
         int rightDir = (AgentDir + 1) % 4;
 
-        float relX = (float)(ExitX - AgentX) / Width;
-        float relY = (float)(ExitY - AgentY) / Height;
+        int dex = ExitX - AgentX;
+        int dey = ExitY - AgentY;
+        int fwdDot = dex * Dx[AgentDir] + dey * Dy[AgentDir];
+        int rightDot = dex * Dx[rightDir] + dey * Dy[rightDir];
+
+        float exitAhead = Math.Clamp(0.5f + (float)fwdDot / (Width * 1.1f), 0f, 1f);
+        float exitSide = Math.Clamp(0.5f + (float)rightDot / (Width * 1.1f), 0f, 1f);
+
+        float frontVisited = 1f;
+        if (!IsWallInDir(AgentDir))
+        {
+            int fx = AgentX + Dx[AgentDir];
+            int fy = AgentY + Dy[AgentDir];
+            frontVisited = Math.Clamp(VisitCounts[fx, fy] / 3.0f, 0f, 1f);
+        }
 
         return new[]
         {
             IsWallInDir(AgentDir) ? 1f : 0f,
             IsWallInDir(leftDir) ? 1f : 0f,
             IsWallInDir(rightDir) ? 1f : 0f,
-            Math.Clamp(relX * 0.5f + 0.5f, 0f, 1f),
-            Math.Clamp(relY * 0.5f + 0.5f, 0f, 1f),
-            AgentDir / 3.0f
+            exitAhead,
+            exitSide,
+            frontVisited
         };
     }
 
@@ -259,6 +275,7 @@ public sealed class MazeEnvironment : IGameEnvironment
 
         if (action == 0) // Forward
         {
+            _consecutiveTurns = 0;
             if (!IsWallInDir(AgentDir))
             {
                 AgentX += Dx[AgentDir];
@@ -268,7 +285,11 @@ public sealed class MazeEnvironment : IGameEnvironment
                 Trail.Add((AgentX, AgentY));
 
                 int newDist = _distToExit[AgentX, AgentY];
-                reward += newDist < prevDist ? 0.25f : -0.15f;
+                reward += newDist < prevDist ? 0.40f : -0.15f;
+                if (VisitCounts[AgentX, AgentY] == 1)
+                    reward += 0.25f; // Encourage exploring new corridors
+                else
+                    reward -= Math.Min(0.24f, (VisitCounts[AgentX, AgentY] - 1) * 0.08f);
 
                 for (int i = Gems.Count - 1; i >= 0; i--)
                 {
@@ -276,37 +297,41 @@ public sealed class MazeEnvironment : IGameEnvironment
                     {
                         Gems.RemoveAt(i);
                         GemsCollected++;
-                        reward += 1.5f;
+                        reward += 2.5f;
                         break;
                     }
                 }
             }
             else
             {
-                reward -= 0.5f;
+                reward -= 2.5f;
             }
         }
         else if (action == 1) // Turn Left
         {
+            _consecutiveTurns++;
             AgentDir = (AgentDir + 3) % 4;
+            if (_consecutiveTurns >= 3) reward -= 0.15f;
         }
         else // Turn Right
         {
+            _consecutiveTurns++;
             AgentDir = (AgentDir + 1) % 4;
+            if (_consecutiveTurns >= 3) reward -= 0.15f;
         }
 
         if (AgentX == ExitX && AgentY == ExitY)
         {
             IsEpisodeOver = true;
             CurrentScore = Math.Max(10.0, 100.0 - StepCount * 0.4 + GemsCollected * 10.0);
-            return new StepOutcome(10f + GemsCollected, true, true, CurrentScore);
+            return new StepOutcome(25f + GemsCollected * 2f, true, true, CurrentScore);
         }
 
         if (StepCount >= MaxSteps)
         {
             IsEpisodeOver = true;
             CurrentScore = GemsCollected * 10.0;
-            return new StepOutcome(-2.0f, true, false, CurrentScore);
+            return new StepOutcome(-10.0f, true, false, CurrentScore);
         }
 
         return new StepOutcome(reward, false, false, CurrentScore);
