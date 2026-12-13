@@ -33,18 +33,19 @@ public static class RewardSystem
             return target;
         }
 
-        // Pure reward-shaped target: reinforce positive actions, suppress negative actions
+        // Reward-shaped target using discounted return G_t
         for (int i = 0; i < actionCount; i++)
         {
             float cur = currentOutputs.Length == actionCount ? Math.Clamp(currentOutputs[i], 0.05f, 0.95f) : 0.33f;
             if (reward > 0f)
             {
-                target[i] = i == actionTaken ? 1.0f : Math.Max(0.0f, cur * 0.25f);
+                float strength = Math.Clamp(0.55f + reward * 0.25f, 0.55f, 1.0f);
+                target[i] = i == actionTaken ? strength : Math.Max(0.0f, cur * 0.35f);
             }
             else if (reward < -0.5f)
             {
-                // Strong penalty (e.g. collision/miss): suppress taken action, elevate alternatives
-                target[i] = i == actionTaken ? 0.0f : Math.Min(1.0f, cur + 0.35f);
+                // Strong penalty (e.g. crash/miss): suppress taken action, gently nudge alternatives
+                target[i] = i == actionTaken ? 0.0f : Math.Min(0.85f, cur + 0.15f);
             }
             else
             {

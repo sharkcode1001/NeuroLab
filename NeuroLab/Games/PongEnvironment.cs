@@ -10,11 +10,12 @@ public sealed class PongEnvironment : IGameEnvironment
 {
     public string Id => "pong";
     public string DisplayName => "NeuroPong";
-    public string Description => "El rival que aprende a anticipar dónde caerá la pelota.";
+    public string Description => "Opponent that learns to anticipate where the ball will land.";
+    public NeuromorphicPackageKind PackageKind => NeuromorphicPackageKind.Core;
     public int InputDim => 6;
     public int OutputDim => 3;
     public string[] InputLabels => new[] { "Ball X", "Ball Y", "Vel X", "Vel Y", "Paddle Y", "Impact ΔY" };
-    public string[] ActionLabels => new[] { "Subir", "Bajar", "Mantener" };
+    public string[] ActionLabels => new[] { "Up", "Down", "Stay" };
 
     public float BallX { get; private set; } = 0.5f;
     public float BallY { get; private set; } = 0.5f;
@@ -36,7 +37,7 @@ public sealed class PongEnvironment : IGameEnvironment
     public int AiMisses { get; private set; }
     public int RallyHits { get; private set; }
 
-    public double CurrentScore => AiHits + AiMisses > 0 ? (double)AiHits / (AiHits + AiMisses) * 100.0 : 0.0;
+    public double CurrentScore => RallyHits * 10.0;
     public int StepCount { get; private set; }
     public bool IsEpisodeOver { get; private set; }
 
@@ -203,7 +204,7 @@ public sealed class PongEnvironment : IGameEnvironment
                 AiMisses++;
                 reward -= 5.0f;
                 episodeEnded = true;
-                isSuccess = false;
+                isSuccess = RallyHits >= 1;
             }
         }
 

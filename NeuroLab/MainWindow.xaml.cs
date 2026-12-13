@@ -1,6 +1,9 @@
 ﻿using System;
+using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using Microsoft.Win32;
+using NeuroLab.Services;
 using NeuroLab.ViewModels;
 
 namespace NeuroLab;
@@ -8,6 +11,9 @@ namespace NeuroLab;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
+    private readonly GifRecorder _gifRecorder = new(fps: 8, maxWidth: 1280, maxSeconds: 15);
+    private int _lastChartEpisodeCount = -1;
+    private string _lastChartGameId = string.Empty;
 
     public MainWindow()
     {
@@ -15,8 +21,18 @@ public partial class MainWindow : Window
         _vm = new MainViewModel();
         DataContext = _vm;
 
+        _gifRecorder.FrameCaptured += count =>
+        {
+            if (_gifRecorder.IsRecording)
+                RecordGifButton.Content = $"⏹ Stop GIF ({count})";
+        };
+
         _vm.VisualsUpdated += OnVisualsUpdated;
-        Closed += (_, _) => _vm.Dispose();
+        Closed += (_, _) =>
+        {
+            _gifRecorder.Dispose();
+            _vm.Dispose();
+        };
         OnVisualsUpdated();
     }
 
@@ -29,7 +45,15 @@ public partial class MainWindow : Window
             _vm.CurrentGame.InputLabels,
             _vm.CurrentGame.ActionLabels,
             _vm.LastSelectedAction);
-        LearningChart.UpdateMetrics(_vm.GetEpisodeHistory());
+
+        var history = _vm.GetEpisodeHistory();
+        string gameId = _vm.CurrentGame.Id;
+        if (history.Count != _lastChartEpisodeCount || gameId != _lastChartGameId)
+        {
+            _lastChartEpisodeCount = history.Count;
+            _lastChartGameId = gameId;
+            LearningChart.UpdateMetrics(history);
+        }
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -44,5 +68,60 @@ public partial class MainWindow : Window
     {
         if (e.Key is Key.W or Key.Up or Key.S or Key.Down)
             _vm.SetHumanPaddleInput(0);
+    }
+
+    private async void RecordGifButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_gifRecorder.IsRecording)
+        {
+            if (Content is not FrameworkElement target) return;
+
+            RecordGifButton.Style = (Style)FindResource("DangerButton");
+            RecordGifButton.Content = "⏹ Stop GIF (0)";
+            _gifRecorder.Start(target);
+            _vm.SetStatus("RECORDING GIF...");
+            return;
+        }
+
+        RecordGifButton.IsEnabled = false;
+        RecordGifButton.Content = "⏳ Encoding...";
+        _vm.SetStatus("ENCODING GIF...");
+
+        try
+        {
+            byte[] gifBytes = await _gifRecorder.StopAndEncodeAsync();
+            if (gifBytes.Length == 0)
+            {
+                _vm.SetStatus("GIF RECORDING EMPTY");
+                return;
+            }
+
+            var dlg = new SaveFileDialog
+            {
+                Title = "Save NeuroLab Demo GIF",
+                Filter = "Animated GIF (*.gif)|*.gif",
+                FileName = $"neurolab_{_vm.CurrentGame.Id}_demo.gif"
+            };
+
+            if (dlg.ShowDialog() == true)
+            {
+                await File.WriteAllBytesAsync(dlg.FileName, gifBytes);
+                _vm.SetStatus($"GIF SAVED: {Path.GetFileName(dlg.FileName)} ({gifBytes.Length / 1024} KB)");
+            }
+            else
+            {
+                _vm.SetStatus("GIF SAVE CANCELLED");
+            }
+        }
+        catch (Exception ex)
+        {
+            _vm.SetStatus($"GIF ERROR: {ex.Message}");
+        }
+        finally
+        {
+            RecordGifButton.Style = (Style)FindResource("NeuroButton");
+            RecordGifButton.Content = "⏺ Record GIF";
+            RecordGifButton.IsEnabled = true;
+        }
     }
 }

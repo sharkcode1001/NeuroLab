@@ -135,6 +135,18 @@ public sealed class NeuralNetworkVisualizer : FrameworkElement
                 byte b = (byte)(90 + activation * 160);
                 var fill = new SolidColorBrush(Color.FromRgb(20, g, b));
                 double radius = (l == 0 || l == numLayers - 1) ? 8 : 6;
+
+                // Glowing radial aura for active neurons or selected action
+                if (isSelectedOutput || activation > 0.6)
+                {
+                    Color glowColor = isSelectedOutput ? Color.FromRgb(34, 211, 238) : Color.FromRgb(56, 189, 248);
+                    double auraRadius = isSelectedOutput ? radius * 2.8 : radius * 2.2;
+                    var glowBrush = new RadialGradientBrush(
+                        Color.FromArgb((byte)(isSelectedOutput ? 160 : 90), glowColor.R, glowColor.G, glowColor.B),
+                        Color.FromArgb(0, glowColor.R, glowColor.G, glowColor.B));
+                    dc.DrawEllipse(glowBrush, null, positions[l][i], auraRadius, auraRadius);
+                }
+
                 dc.DrawEllipse(fill, isSelectedOutput ? ActiveBorderPen : NodeBorderPen, positions[l][i], radius, radius);
 
                 // Input labels on left

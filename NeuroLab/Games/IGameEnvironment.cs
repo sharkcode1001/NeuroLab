@@ -2,6 +2,15 @@ using System;
 
 namespace NeuroLab.Games;
 
+public enum NeuromorphicPackageKind
+{
+    Core,
+    Tasks,
+    Recurrent,
+    Convolutional,
+    Reservoir
+}
+
 public sealed record StepOutcome(
     float Reward,
     bool EpisodeEnded,
@@ -31,4 +40,9 @@ public interface IGameEnvironment
     /// Returns null if no oracle is applicable.
     /// </summary>
     float[]? GetOracleTarget();
+
+    /// <summary>
+    /// Corresponding 103KNN.Neuromorphic NuGet package used by this game environment.
+    /// </summary>
+    NeuromorphicPackageKind PackageKind => NeuromorphicPackageKind.Core;
 }

@@ -31,7 +31,7 @@
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="6"
                                 Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -62,6 +62,18 @@
             <Setter Property="FontSize" Value="10.5"/>
             <Setter Property="Background" Value="#0F172A"/>
             <Setter Property="BorderBrush" Value="#24324D"/>
+        </Style>
+
+        <Style TargetType="Button" x:Key="ExperimentButton" BasedOn="{StaticResource NeuroButton}">
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Padding" Value="9,5.5"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                    <Setter Property="Background" Value="#0E7490"/>
+                    <Setter Property="BorderBrush" Value="#22D3EE"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </Application.Resources>
 </Application>

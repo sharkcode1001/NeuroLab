@@ -6,7 +6,16 @@ namespace NeuroLab.Games;
 public enum PelletKind
 {
     Plant,
-    Meat
+    Meat,
+    Toxic
+}
+
+public enum EcoSeason
+{
+    Spring,
+    Summer,
+    Autumn,
+    Winter
 }
 
 public sealed class EcoPellet
@@ -40,7 +49,7 @@ public sealed class EcosystemEnvironment : IGameEnvironment
 {
     public string Id => "ecosystem";
     public string DisplayName => "NeuroEcosystem";
-    public string Description => "Ecosistema evolutivo: forrajeo, depredadores, energía y reproducción.";
+    public string Description => "Evolutionary ecosystem: foraging, predators, energy, and reproduction.";
     public int InputDim => 8;
     public int OutputDim => 4;
     public string[] InputLabels => new[]
@@ -48,18 +57,25 @@ public sealed class EcosystemEnvironment : IGameEnvironment
         "Energy", "Health", "Food Dist", "Food Angle",
         "Pred Dist", "Pred Angle", "Bibite Dist", "Density"
     };
-    public string[] ActionLabels => new[] { "Nadar", "Girar Izq", "Girar Der", "Impulso" };
+    public string[] ActionLabels => new[] { "Swim", "Turn Left", "Turn Right", "Boost" };
 
     public float PlayerX { get; private set; } = 0.5f;
     public float PlayerY { get; private set; } = 0.5f;
     public float PlayerAngle { get; private set; }
-    public float Energy { get; private set; } = 85f;
-    public float Health { get; private set; } = 100f;
-    public const float MaxEnergy = 150f;
+    public float Energy { get; private set; } = 50f;
+    public float Health { get; private set; } = 20f;
+    public const float MaxEnergy = 100f;
+    public const float MaxHealth = 100f;
+
+    public float PlayerSizeScale { get; private set; } = 1.0f;
+    public EcoSeason CurrentSeason { get; private set; } = EcoSeason.Spring;
+    public float SpeedGene { get; private set; } = 1.0f;
+    public float VisionGene { get; private set; } = 1.0f;
 
     public int OffspringCount { get; private set; }
     public int Generation { get; private set; } = 1;
     public int FoodEaten { get; private set; }
+    public int PredatorKills { get; private set; }
     public int BestSurvivalSteps { get; private set; }
 
     private readonly List<EcoPellet> _pellets = new();
@@ -86,21 +102,26 @@ public sealed class EcosystemEnvironment : IGameEnvironment
         PlayerX = 0.5f;
         PlayerY = 0.5f;
         PlayerAngle = (float)(_rng.NextDouble() * Math.PI * 2);
-        Energy = 85f;
-        Health = 100f;
+        Energy = 65f;
+        Health = 60f;
+        PlayerSizeScale = 1.0f;
+        CurrentSeason = EcoSeason.Spring;
+        SpeedGene = 1.0f;
+        VisionGene = 1.0f;
         OffspringCount = 0;
         FoodEaten = 0;
+        PredatorKills = 0;
         StepCount = 0;
         IsEpisodeOver = false;
 
         _pellets.Clear();
-        for (int i = 0; i < 28; i++)
+        for (int i = 0; i < 25; i++)
             SpawnPellet(PelletKind.Plant);
 
         _bibites.Clear();
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 6; i++)
             SpawnBibite(BibiteSpecies.Herbivore);
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 2; i++)
             SpawnBibite(BibiteSpecies.Predator);
     }
 
@@ -122,7 +143,7 @@ public sealed class EcosystemEnvironment : IGameEnvironment
             X = x ?? (0.08f + (float)_rng.NextDouble() * 0.84f),
             Y = y ?? (0.08f + (float)_rng.NextDouble() * 0.84f),
             Angle = (float)(_rng.NextDouble() * Math.PI * 2),
-            Energy = species == BibiteSpecies.Predator ? 90f : 70f,
+            Energy = 50f, // All enemies start with 50 energy
             Species = species
         });
     }
@@ -141,12 +162,13 @@ public sealed class EcosystemEnvironment : IGameEnvironment
         return a;
     }
 
-    private EcoPellet? FindNearestPellet(out float dist)
+    private EcoPellet? FindNearestEdiblePellet(out float dist)
     {
         EcoPellet? best = null;
         dist = 1.5f;
         foreach (var p in _pellets)
         {
+            if (p.Kind == PelletKind.Toxic) continue;
             float d = Distance(PlayerX, PlayerY, p.X, p.Y);
             if (d < dist)
             {
@@ -176,7 +198,7 @@ public sealed class EcosystemEnvironment : IGameEnvironment
 
     public float[] GetState()
     {
-        var food = FindNearestPellet(out float fDist);
+        var food = FindNearestEdiblePellet(out float fDist);
         var pred = FindNearestBibite(BibiteSpecies.Predator, out float pDist);
         var other = FindNearestBibite(null, out float bDist);
 
@@ -196,7 +218,7 @@ public sealed class EcosystemEnvironment : IGameEnvironment
         return new[]
         {
             Math.Clamp(Energy / MaxEnergy, 0f, 1f),
-            Math.Clamp(Health / 100f, 0f, 1f),
+            Math.Clamp(Health / MaxHealth, 0f, 1f),
             Math.Clamp(fDist / 1.4f, 0f, 1f),
             Math.Clamp(fAngle, 0f, 1f),
             Math.Clamp(pDist / 1.4f, 0f, 1f),
@@ -219,7 +241,7 @@ public sealed class EcosystemEnvironment : IGameEnvironment
             return new[] { 0f, 0f, 0f, 1f }; // Sprint away
         }
 
-        var food = FindNearestPellet(out _);
+        var food = FindNearestEdiblePellet(out _);
         if (food != null)
         {
             float targetAngle = MathF.Atan2(food.Y - PlayerY, food.X - PlayerX);
@@ -237,21 +259,42 @@ public sealed class EcosystemEnvironment : IGameEnvironment
         StepCount++;
         if (StepCount > BestSurvivalSteps) BestSurvivalSteps = StepCount;
 
-        // 0 = Swim, 1 = Turn Left, 2 = Turn Right, 3 = Sprint
-        float speed = 0.008f;
-        float energyCost = 0.11f;
+        // Climate Season Cycle (rotates every 120 steps)
+        CurrentSeason = (EcoSeason)((StepCount / 120) % 4);
 
+        var prevFood = FindNearestEdiblePellet(out float prevFoodDist);
+        var prevPred = FindNearestBibite(BibiteSpecies.Predator, out float prevPredDist);
+
+        // 0 = Swim, 1 = Turn Left, 2 = Turn Right, 3 = Boost
+        float baseSpeed = 0.0085f * SpeedGene;
+        float energyCost = 0.10f;
+
+        // Season modifiers
+        if (CurrentSeason == EcoSeason.Summer)
+        {
+            baseSpeed *= 1.2f;
+            energyCost *= 1.25f;
+        }
+        else if (CurrentSeason == EcoSeason.Winter)
+        {
+            baseSpeed *= 0.85f;
+            Energy = Math.Max(0f, Energy - 0.03f); // Cold weather energy drain
+        }
+
+        float speed = baseSpeed;
         switch (action)
         {
             case 1:
-                PlayerAngle -= 0.14f;
+                PlayerAngle -= 0.16f;
+                speed = baseSpeed * 0.72f;
                 break;
             case 2:
-                PlayerAngle += 0.14f;
+                PlayerAngle += 0.16f;
+                speed = baseSpeed * 0.72f;
                 break;
             case 3:
-                speed = 0.015f;
-                energyCost = 0.24f;
+                speed = baseSpeed * 1.8f;
+                energyCost *= 1.8f;
                 break;
         }
 
@@ -263,47 +306,120 @@ public sealed class EcosystemEnvironment : IGameEnvironment
         Energy = Math.Max(0f, Energy - energyCost);
         if (Energy <= 0f) Health -= 0.6f;
 
-        float reward = 0.04f;
+        float reward = -0.02f;
 
-        // Eat pellets
+        // Directional shaping: reward approaching edible food & evading close predators
+        if (prevPred != null && prevPredDist < 0.22f)
+        {
+            float newPredDist = Distance(PlayerX, PlayerY, prevPred.X, prevPred.Y);
+            reward += newPredDist > prevPredDist ? 0.35f : -0.45f;
+        }
+        else if (prevFood != null)
+        {
+            float newFoodDist = Distance(PlayerX, PlayerY, prevFood.X, prevFood.Y);
+            reward += newFoodDist < prevFoodDist ? 0.18f : -0.10f;
+        }
+
+        // Eat pellets and combat against predators!
+        float eatRadius = 0.028f * PlayerSizeScale;
         for (int i = _pellets.Count - 1; i >= 0; i--)
         {
             var p = _pellets[i];
-            if (Distance(PlayerX, PlayerY, p.X, p.Y) < 0.028f)
+            if (Distance(PlayerX, PlayerY, p.X, p.Y) < eatRadius)
             {
-                Energy = Math.Min(MaxEnergy, Energy + (p.Kind == PelletKind.Meat ? 38f : 26f));
-                Health = Math.Min(100f, Health + 8f);
-                FoodEaten++;
-                reward += 5.0f;
+                if (p.Kind == PelletKind.Plant)
+                {
+                    // Green food: +2 health/size, +10 energy
+                    Energy = Math.Min(MaxEnergy, Energy + 10f);
+                    Health = Math.Min(MaxHealth, Health + 2f);
+                    PlayerSizeScale = Math.Min(2.0f, PlayerSizeScale + 0.05f);
+                    FoodEaten++;
+                    reward += 2.0f;
+                }
+                else if (p.Kind == PelletKind.Toxic)
+                {
+                    // Red toxic food: Decreases size and damages health
+                    Health = Math.Max(0f, Health - 4f);
+                    PlayerSizeScale = Math.Max(0.5f, PlayerSizeScale - 0.05f);
+                    reward -= 3.0f;
+                }
+                else
+                {
+                    // Meat food: +3 health/size, +15 energy
+                    Energy = Math.Min(MaxEnergy, Energy + 15f);
+                    Health = Math.Min(MaxHealth, Health + 3f);
+                    PlayerSizeScale = Math.Min(2.0f, PlayerSizeScale + 0.06f);
+                    FoodEaten++;
+                    reward += 4.0f;
+                }
                 _pellets.RemoveAt(i);
             }
         }
 
-        // Reproduce when energy is abundant!
-        if (Energy >= 132f)
+        // Combat: Player vs Predators
+        for (int i = _bibites.Count - 1; i >= 0; i--)
         {
-            Energy -= 52f;
-            OffspringCount++;
-            Generation++;
-            reward += 12.0f;
-            SpawnBibite(BibiteSpecies.PlayerOffspring, PlayerX, PlayerY);
+            var b = _bibites[i];
+            if (b.Species == BibiteSpecies.Predator && Distance(PlayerX, PlayerY, b.X, b.Y) < 0.028f)
+            {
+                // Winner keeps difference: winner_health - loser_health
+                if (Health > b.Energy)
+                {
+                    // Player wins: keeps difference (Health - enemy_energy)
+                    Health = Health - b.Energy;
+                    PredatorKills++;
+                    reward += 10.0f;
+                    SpawnPellet(PelletKind.Meat, b.X, b.Y);
+                    _bibites.RemoveAt(i);
+                }
+                else if (b.Energy > Health)
+                {
+                    // Enemy wins: keeps difference (enemy_energy - Health), player dies
+                    b.Energy = b.Energy - Health;
+                    Health = 0f;
+                    reward -= 5.0f;
+                    _bibites.RemoveAt(i);
+                }
+                // If equal, both die
+                else
+                {
+                    Health = 0f;
+                    _bibites.RemoveAt(i);
+                }
+            }
         }
 
-        // Grow new plants naturally
-        if (_pellets.Count < 30 && _rng.NextDouble() < 0.25)
-            SpawnPellet(PelletKind.Plant);
+        // Health is gained only by eating (no passive walking regeneration)
+
+        // No player reproduction - removed genetic offspring system
+
+        // Grow new plants or toxic pellets based on season
+        if (_pellets.Count < 30 && _rng.NextDouble() < (CurrentSeason == EcoSeason.Spring ? 0.35 : 0.20))
+        {
+            PelletKind kindToSpawn = PelletKind.Plant;
+            if (CurrentSeason == EcoSeason.Autumn && _rng.NextDouble() < 0.45)
+            {
+                kindToSpawn = PelletKind.Toxic;
+            }
+            else if (_rng.NextDouble() < 0.15)
+            {
+                kindToSpawn = PelletKind.Toxic;
+            }
+            SpawnPellet(kindToSpawn);
+        }
 
         // Update autonomous ecosystem bibites
         UpdateBibites(ref reward);
 
+        // Episode ends ONLY when health reaches 0 (agent dies)
         if (Health <= 0f)
         {
             Health = 0f;
             IsEpisodeOver = true;
-            return new StepOutcome(-10f, true, OffspringCount > 0 || StepCount >= 300, CurrentScore);
+            return new StepOutcome(-10f, true, StepCount >= 300, CurrentScore);
         }
 
-        return new StepOutcome(reward, false, OffspringCount > 0 || StepCount >= 300, CurrentScore);
+        return new StepOutcome(reward, false, false, CurrentScore); // Ongoing episode
     }
 
     private void UpdateBibites(ref float playerReward)
@@ -342,26 +458,73 @@ public sealed class EcosystemEnvironment : IGameEnvironment
                     b.Angle += ((float)_rng.NextDouble() - 0.5f) * 0.8f;
                 }
 
-                float pSpeed = 0.0085f;
+                float pSpeed = 0.0072f;
                 b.X = Math.Clamp(b.X + MathF.Cos(b.Angle) * pSpeed, 0.03f, 0.97f);
                 b.Y = Math.Clamp(b.Y + MathF.Sin(b.Angle) * pSpeed, 0.03f, 0.97f);
 
-                // Bite player
+                // Predators ONLY eat meat (from dead NPCs/player)
+                for (int pi = _pellets.Count - 1; pi >= 0; pi--)
+                {
+                    var p = _pellets[pi];
+                    if (p.Kind == PelletKind.Meat && Distance(b.X, b.Y, p.X, p.Y) < 0.025f)
+                    {
+                        b.Energy = Math.Min(MaxEnergy, b.Energy + 5f);
+                        _pellets.RemoveAt(pi);
+                    }
+                }
+
+                // Combat: Predator vs Player - winner keeps difference
                 if (Distance(b.X, b.Y, PlayerX, PlayerY) < 0.028f)
                 {
-                    Health -= 9f;
-                    b.Energy = Math.Min(MaxEnergy, b.Energy + 18f);
-                    playerReward -= 3.0f;
+                    if (b.Energy > Health)
+                    {
+                        b.Energy = b.Energy - Health;
+                        Health = 0f;
+                        playerReward -= 5.0f;
+                    }
+                    else if (Health > b.Energy)
+                    {
+                        Health = Health - b.Energy;
+                        b.Energy = 0f;
+                        Energy = Math.Min(MaxEnergy, Energy + 10f);
+                    }
+                    else
+                    {
+                        Health = 0f;
+                        b.Energy = 0f;
+                    }
                 }
-                else if (prey != null && Distance(b.X, b.Y, prey.X, prey.Y) < 0.025f)
+
+                // Combat: Predator vs other NPCs - winner keeps difference
+                for (int j = _bibites.Count - 1; j >= 0; j--)
                 {
-                    prey.Energy -= 45f;
-                    b.Energy = Math.Min(MaxEnergy, b.Energy + 30f);
+                    if (j == i) continue;
+                    var other = _bibites[j];
+                    if (Distance(b.X, b.Y, other.X, other.Y) < 0.025f)
+                    {
+                        if (b.Energy > other.Energy)
+                        {
+                            b.Energy = b.Energy - other.Energy;
+                            other.Energy = 0f;
+                            b.Energy = Math.Min(MaxEnergy, b.Energy + 3f);
+                        }
+                        else if (other.Energy > b.Energy)
+                        {
+                            other.Energy = other.Energy - b.Energy;
+                            b.Energy = 0f;
+                            other.Energy = Math.Min(MaxEnergy, other.Energy + 3f);
+                        }
+                        else
+                        {
+                            b.Energy = 0f;
+                            other.Energy = 0f;
+                        }
+                    }
                 }
             }
             else
             {
-                // Herbivores & PlayerOffspring seek nearest plant
+                // Herbivores seek nearest plant
                 EcoPellet? nearestPlant = null;
                 float minPD = 0.35f;
                 foreach (var p in _pellets)
@@ -381,14 +544,35 @@ public sealed class EcosystemEnvironment : IGameEnvironment
 
                 if (nearestPlant != null && Distance(b.X, b.Y, nearestPlant.X, nearestPlant.Y) < 0.024f)
                 {
-                    b.Energy += 25f;
+                    b.Energy = Math.Min(MaxEnergy, b.Energy + 3f);
                     _pellets.Remove(nearestPlant);
                 }
 
-                if (b.Energy >= 130f)
+                // Herbivore combat vs Predator: winner keeps difference
+                for (int j = _bibites.Count - 1; j >= 0; j--)
                 {
-                    b.Energy -= 55f;
-                    SpawnBibite(b.Species, b.X, b.Y);
+                    if (j == i) continue;
+                    var other = _bibites[j];
+                    if (other.Species == BibiteSpecies.Predator && Distance(b.X, b.Y, other.X, other.Y) < 0.025f)
+                    {
+                        if (b.Energy > other.Energy)
+                        {
+                            b.Energy = b.Energy - other.Energy;
+                            other.Energy = 0f;
+                            b.Energy = Math.Min(MaxEnergy, b.Energy + 2f);
+                        }
+                        else if (other.Energy > b.Energy)
+                        {
+                            other.Energy = other.Energy - b.Energy;
+                            b.Energy = 0f;
+                            other.Energy = Math.Min(MaxEnergy, other.Energy + 3f);
+                        }
+                        else
+                        {
+                            b.Energy = 0f;
+                            other.Energy = 0f;
+                        }
+                    }
                 }
             }
 

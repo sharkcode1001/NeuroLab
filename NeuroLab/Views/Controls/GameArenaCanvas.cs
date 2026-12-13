@@ -29,6 +29,40 @@ public sealed class GameArenaCanvas : FrameworkElement
     private static readonly Pen SensorPen = new(new SolidColorBrush(Color.FromArgb(140, 251, 191, 36)), 1.4);
     private static readonly Typeface HudFont = new("Segoe UI Semibold");
 
+    private static readonly Brush MazeFloorBrush = new SolidColorBrush(Color.FromRgb(10, 16, 28));
+    private static readonly Pen MazeWallEdgePen = new(new SolidColorBrush(Color.FromArgb(110, 56, 189, 248)), 1.0);
+    private static readonly Brush MazeWallInnerBrush = new SolidColorBrush(Color.FromRgb(20, 30, 48));
+    private static readonly Brush MazeVisitLowBrush = new SolidColorBrush(Color.FromArgb(32, 34, 211, 238));
+    private static readonly Brush MazeVisitHighBrush = new SolidColorBrush(Color.FromArgb(46, 251, 191, 36));
+    private static readonly Brush RoyaleHudBg = new SolidColorBrush(Color.FromArgb(215, 10, 16, 28));
+    private static readonly Brush RoyaleStormFloor = new SolidColorBrush(Color.FromRgb(48, 14, 18));
+    private static readonly Brush RoyaleZoneFill = new RadialGradientBrush(Color.FromRgb(18, 30, 52), Color.FromRgb(10, 18, 34));
+    private static readonly Pen RoyaleZonePen = new(new SolidColorBrush(Color.FromRgb(34, 211, 238)), 2.0);
+    private static readonly Pen RoyaleLootPen = new(Brushes.White, 0.8);
+    private static readonly Pen RoyaleBotOutlinePen = new(Brushes.Black, 1.0);
+    private static readonly Pen RoyaleBotBarrelPen = new(Brushes.White, 1.5);
+    private static readonly Pen RoyaleRadarRingPen = new(new SolidColorBrush(Color.FromArgb(45, 34, 211, 238)), 1.0);
+    private static readonly Pen RoyaleShieldPen = new(new SolidColorBrush(Color.FromArgb(190, 56, 189, 248)), 1.5);
+    private static readonly Pen RoyaleBoltTrailPen = new(new SolidColorBrush(Color.FromArgb(190, 251, 191, 36)), 2.2);
+    private static readonly Pen RoyaleHeroBoltPen = new(new SolidColorBrush(Color.FromArgb(220, 34, 211, 238)), 2.5);
+    private static readonly Pen RoyaleMedkitCrossPen = new(Brushes.White, 1.4);
+    private static readonly Brush RoyaleWaitTextBrush = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+    private static readonly Brush RoyaleRowTopBg = new SolidColorBrush(Color.FromArgb(80, 251, 191, 36));
+    private static readonly Brush RoyaleRowHeroBg = new SolidColorBrush(Color.FromArgb(70, 34, 211, 238));
+    private static readonly Brush RoyaleRowBg = new SolidColorBrush(Color.FromRgb(18, 28, 46));
+    private static readonly Brush RoyaleHistTextBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+    private static readonly Dictionary<(Color Color, byte Alpha), RadialGradientBrush> GlowBrushCache = new();
+
+    private int _cachedRoyaleRankedMatch = -1;
+    private double _cachedRoyaleDpi = -1;
+    private bool _cachedRoyaleAllNeural = true;
+    private readonly List<FormattedText> _cachedRoyaleRowTexts = new();
+    private readonly List<FormattedText> _cachedRoyaleHistTexts = new();
+    private FormattedText? _cachedRoyaleRankTitle;
+    private FormattedText? _cachedRoyaleHistTitle;
+    private FormattedText? _cachedRoyaleHeroTag;
+    private double _cachedRoyaleHeroTagDpi = -1;
+
     static GameArenaCanvas()
     {
         ArenaBg.Freeze();
@@ -41,12 +75,50 @@ public sealed class GameArenaCanvas : FrameworkElement
         WallBrush.Freeze();
         GridPen.Freeze();
         SensorPen.Freeze();
+        MazeFloorBrush.Freeze();
+        MazeWallEdgePen.Freeze();
+        MazeWallInnerBrush.Freeze();
+        MazeVisitLowBrush.Freeze();
+        MazeVisitHighBrush.Freeze();
+        RoyaleHudBg.Freeze();
+        RoyaleStormFloor.Freeze();
+        RoyaleZoneFill.Freeze();
+        RoyaleZonePen.Freeze();
+        RoyaleLootPen.Freeze();
+        RoyaleBotOutlinePen.Freeze();
+        RoyaleBotBarrelPen.Freeze();
+        RoyaleRadarRingPen.Freeze();
+        RoyaleShieldPen.Freeze();
+        RoyaleBoltTrailPen.Freeze();
+        RoyaleHeroBoltPen.Freeze();
+        RoyaleMedkitCrossPen.Freeze();
+        RoyaleWaitTextBrush.Freeze();
+        RoyaleRowTopBg.Freeze();
+        RoyaleRowHeroBg.Freeze();
+        RoyaleRowBg.Freeze();
+        RoyaleHistTextBrush.Freeze();
     }
 
     public void BindEnvironment(IGameEnvironment env)
     {
         _env = env;
         InvalidateVisual();
+    }
+
+    private static void DrawRadialGlow(DrawingContext dc, Point center, double radius, Color glowColor, double opacity = 0.5)
+    {
+        byte alpha = (byte)(255 * Math.Clamp(opacity, 0.0, 1.0));
+        var key = (glowColor, alpha);
+        if (!GlowBrushCache.TryGetValue(key, out var glowBrush))
+        {
+            glowBrush = new RadialGradientBrush(
+                Color.FromArgb(alpha, glowColor.R, glowColor.G, glowColor.B),
+                Color.FromArgb(0, glowColor.R, glowColor.G, glowColor.B));
+            glowBrush.Freeze();
+            if (GlowBrushCache.Count < 256)
+                GlowBrushCache[key] = glowBrush;
+        }
+        dc.DrawEllipse(glowBrush, null, center, radius, radius);
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -71,20 +143,20 @@ public sealed class GameArenaCanvas : FrameworkElement
             case RacerEnvironment racer:
                 RenderRacer(dc, racer, w, h);
                 break;
-            case SurvivalEnvironment survival:
-                RenderSurvival(dc, survival, w, h);
+            case CatchEnvironment catchEnv:
+                RenderCatch(dc, catchEnv, w, h);
                 break;
             case EcosystemEnvironment eco:
                 RenderEcosystem(dc, eco, w, h);
                 break;
-            case ConquestEnvironment conquest:
-                RenderConquest(dc, conquest, w, h);
+            case DodgeEnvironment dodge:
+                RenderDodge(dc, dodge, w, h);
                 break;
-            case TowerEnvironment tower:
-                RenderTower(dc, tower, w, h);
+            case DroneEnvironment drone:
+                RenderDrone(dc, drone, w, h);
                 break;
-            case ArenaEnvironment arena:
-                RenderArena(dc, arena, w, h);
+            case LanderEnvironment lander:
+                RenderLander(dc, lander, w, h);
                 break;
             case BattleRoyaleEnvironment royale:
                 RenderBattleRoyale(dc, royale, w, h);
@@ -104,10 +176,12 @@ public sealed class GameArenaCanvas : FrameworkElement
 
         // Left paddle (Human / Sparring Bot)
         double leftY = pong.LeftPaddleY * h - paddleH / 2;
+        DrawRadialGlow(dc, new Point(w * 0.04 + paddleW / 2, leftY + paddleH / 2), paddleH * 0.7, Color.FromRgb(52, 211, 153), 0.35);
         dc.DrawRoundedRectangle(EmeraldBrush, null, new Rect(w * 0.04, leftY, paddleW, paddleH), 4, 4);
 
         // Right paddle (103KNN AI)
         double rightY = pong.RightPaddleY * h - paddleH / 2;
+        DrawRadialGlow(dc, new Point(w * 0.96 - paddleW / 2, rightY + paddleH / 2), paddleH * 0.7, Color.FromRgb(34, 211, 238), 0.35);
         dc.DrawRoundedRectangle(CyanGlow, null, new Rect(w * 0.96 - paddleW, rightY, paddleW, paddleH), 4, 4);
 
         // Estimated impact reticle when ball is approaching AI
@@ -117,9 +191,10 @@ public sealed class GameArenaCanvas : FrameworkElement
             dc.DrawEllipse(null, SensorPen, new Point(w * 0.94, estY), 6, 6);
         }
 
-        // Ball
+        // Ball with glowing aura
         double bx = pong.BallX * w;
         double by = pong.BallY * h;
+        DrawRadialGlow(dc, new Point(bx, by), 22, Color.FromRgb(251, 191, 36), 0.6);
         dc.DrawEllipse(AmberBrush, null, new Point(bx, by), 7, 7);
 
         // Score HUD
@@ -137,82 +212,265 @@ public sealed class GameArenaCanvas : FrameworkElement
         double size = Math.Min(w, h) - 24;
         double offX = (w - size) / 2;
         double offY = (h - size) / 2;
-        double cellW = size / snake.GridWidth;
-        double cellH = size / snake.GridHeight;
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        double pulse = 0.5 + 0.5 * Math.Sin(Environment.TickCount64 * 0.008);
 
-        // Grid
-        for (int i = 0; i <= snake.GridWidth; i++)
-            dc.DrawLine(GridPen, new Point(offX + i * cellW, offY), new Point(offX + i * cellW, offY + size));
-        for (int j = 0; j <= snake.GridHeight; j++)
-            dc.DrawLine(GridPen, new Point(offX, offY + j * cellH), new Point(offX + size, offY + j * cellH));
+        var boardRect = new Rect(offX, offY, size, size);
+        dc.DrawRoundedRectangle(new LinearGradientBrush(Color.FromRgb(8, 13, 28), Color.FromRgb(14, 22, 42), 90),
+            BorderPen, boardRect, 10, 10);
 
-        // Food
-        var fx = offX + (snake.Food.X + 0.5) * cellW;
-        var fy = offY + (snake.Food.Y + 0.5) * cellH;
-        dc.DrawEllipse(CoralBrush, null, new Point(fx, fy), cellW * 0.36, cellH * 0.36);
+        double padTop = 38;
+        double gridSize = size - padTop - 10;
+        double gOffX = offX + (size - gridSize) / 2;
+        double gOffY = offY + padTop;
+        double cellW = gridSize / snake.GridWidth;
+        double cellH = gridSize / snake.GridHeight;
 
-        // Snake body
-        for (int i = snake.Body.Count - 1; i >= 0; i--)
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(10, 16, 32)),
+            new Pen(new SolidColorBrush(Color.FromRgb(51, 65, 85)), 1.4),
+            new Rect(gOffX, gOffY, gridSize, gridSize), 6, 6);
+
+        // Subtle Grid
+        var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(26, 148, 163, 184)), 1.0);
+        for (int i = 1; i < snake.GridWidth; i++)
+            dc.DrawLine(gridPen, new Point(gOffX + i * cellW, gOffY), new Point(gOffX + i * cellW, gOffY + gridSize));
+        for (int j = 1; j < snake.GridHeight; j++)
+            dc.DrawLine(gridPen, new Point(gOffX, gOffY + j * cellH), new Point(gOffX + gridSize, gOffY + j * cellH));
+
+        // Glowing Apple / Energy Food
+        var fx = gOffX + (snake.Food.X + 0.5) * cellW;
+        var fy = gOffY + (snake.Food.Y + 0.5) * cellH;
+        double foodR = cellW * (0.36 + pulse * 0.04);
+        DrawRadialGlow(dc, new Point(fx, fy), cellW * 1.6, Color.FromRgb(248, 113, 113), 0.60);
+        var appleGrad = new RadialGradientBrush(Color.FromRgb(254, 202, 202), Color.FromRgb(220, 38, 38))
         {
-            var seg = snake.Body[i];
-            var rect = new Rect(offX + seg.X * cellW + 1.5, offY + seg.Y * cellH + 1.5, cellW - 3, cellH - 3);
-            dc.DrawRoundedRectangle(i == 0 ? CyanGlow : EmeraldBrush, null, rect, 4, 4);
-        }
+            GradientOrigin = new Point(0.32, 0.32)
+        };
+        dc.DrawEllipse(appleGrad, new Pen(Brushes.White, 1.0), new Point(fx, fy), foodR, foodR);
+        dc.DrawLine(new Pen(EmeraldBrush, 1.8), new Point(fx, fy - foodR), new Point(fx + 2.5, fy - foodR - 3.5));
 
-        // Draw 3 obstacle sensor rays from head
+        // Accurate sensor rays from head (subtle)
         if (snake.Body.Count > 0)
         {
             var head = snake.Body[0];
             var state = snake.GetState();
-            double hx = offX + (head.X + 0.5) * cellW;
-            double hy = offY + (head.Y + 0.5) * cellH;
+            double hx = gOffX + (head.X + 0.5) * cellW;
+            double hy = gOffY + (head.Y + 0.5) * cellH;
             int[] dirs = { snake.Direction, (snake.Direction + 3) % 4, (snake.Direction + 1) % 4 };
             int[] dx = { 0, 1, 0, -1 };
             int[] dy = { -1, 0, 1, 0 };
 
             for (int r = 0; r < 3; r++)
             {
-                double distCells = state[r] * snake.GridWidth;
-                double ex = hx + dx[dirs[r]] * distCells * cellW * 0.5;
-                double ey = hy + dy[dirs[r]] * distCells * cellH * 0.5;
-                dc.DrawLine(SensorPen, new Point(hx, hy), new Point(ex, ey));
+                double danger = state[r];
+                double distCells = Math.Max(0.5, (1.0 / danger) - 1.0);
+                double ex = hx + dx[dirs[r]] * distCells * cellW;
+                double ey = hy + dy[dirs[r]] * distCells * cellH;
+                var rayCol = danger >= 0.48 ? Color.FromArgb(145, 248, 113, 113) : Color.FromArgb(75, 56, 189, 248);
+                dc.DrawLine(new Pen(new SolidColorBrush(rayCol), 1.3) { DashStyle = DashStyles.Dash }, new Point(hx, hy), new Point(ex, ey));
             }
         }
+
+        // Snake body with smooth color gradient & tapering tail + directional head
+        int count = snake.Body.Count;
+        for (int i = count - 1; i >= 0; i--)
+        {
+            var seg = snake.Body[i];
+            double t = count > 1 ? 1.0 - (double)i / (count - 1) : 1.0;
+            double inset = i == 0 ? 1.0 : 1.6 + (1.0 - t) * (cellW * 0.16);
+            var rect = new Rect(gOffX + seg.X * cellW + inset, gOffY + seg.Y * cellH + inset,
+                Math.Max(4, cellW - inset * 2), Math.Max(4, cellH - inset * 2));
+
+            if (i == 0)
+            {
+                double hx = rect.X + rect.Width / 2;
+                double hy = rect.Y + rect.Height / 2;
+                DrawRadialGlow(dc, new Point(hx, hy), cellW * 1.4, Color.FromRgb(34, 211, 238), 0.45);
+                dc.DrawRoundedRectangle(CyanGlow, new Pen(Brushes.White, 1.3), rect, 6, 6);
+
+                // Eyes facing direction
+                int[] dx = { 0, 1, 0, -1 };
+                int[] dy = { -1, 0, 1, 0 };
+                double fxDir = dx[snake.Direction];
+                double fyDir = dy[snake.Direction];
+                double rxDir = -fyDir;
+                double ryDir = fxDir;
+
+                double eyeFwd = rect.Width * 0.22;
+                double eyeSide = rect.Width * 0.22;
+                var e1 = new Point(hx + fxDir * eyeFwd + rxDir * eyeSide, hy + fyDir * eyeFwd + ryDir * eyeSide);
+                var e2 = new Point(hx + fxDir * eyeFwd - rxDir * eyeSide, hy + fyDir * eyeFwd - ryDir * eyeSide);
+                dc.DrawEllipse(Brushes.White, null, e1, 2.6, 2.6);
+                dc.DrawEllipse(Brushes.White, null, e2, 2.6, 2.6);
+                dc.DrawEllipse(Brushes.Black, null, e1, 1.2, 1.2);
+                dc.DrawEllipse(Brushes.Black, null, e2, 1.2, 1.2);
+            }
+            else
+            {
+                byte gCol = (byte)(145 + t * 75);
+                byte bCol = (byte)(95 + t * 55);
+                var segBrush = new SolidColorBrush(Color.FromRgb(16, gCol, bCol));
+                dc.DrawRoundedRectangle(segBrush, null, rect, 5, 5);
+            }
+        }
+
+        // Top HUD
+        var hudBg = new SolidColorBrush(Color.FromArgb(210, 10, 16, 28));
+        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(offX + 10, offY + 6, size - 20, 26), 6, 6);
+        string hud = $"🍎 FOOD: {snake.FoodEaten} (Best: {snake.HighScore})   |   LENGTH: {snake.Body.Count}   |   STEP: {snake.StepCount}";
+        var ft = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.2, Brushes.White, dpi);
+        dc.DrawText(ft, new Point(offX + (size - ft.Width) / 2, offY + 12));
     }
 
     private void RenderMaze(DrawingContext dc, MazeEnvironment maze, double w, double h)
     {
-        double size = Math.Min(w, h) - 24;
+        double topMargin = 26;
+        double size = Math.Min(w - 24, h - topMargin - 16);
+        if (size <= 20) return;
+
         double offX = (w - size) / 2;
-        double offY = (h - size) / 2;
+        double offY = topMargin + (h - topMargin - size) / 2;
         double cellW = size / maze.Width;
         double cellH = size / maze.Height;
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        double timeSec = DateTime.UtcNow.Ticks / (double)TimeSpan.TicksPerSecond;
+        double pulse = 0.5 + 0.5 * Math.Sin(timeSec * 4.5);
+
+        // Floor background & subtle grid
+        dc.DrawRoundedRectangle(MazeFloorBrush, BorderPen, new Rect(offX, offY, size, size), 6, 6);
+
+        for (int i = 1; i < maze.Width; i++)
+        {
+            double gx = offX + i * cellW;
+            dc.DrawLine(GridPen, new Point(gx, offY), new Point(gx, offY + size));
+        }
+        for (int j = 1; j < maze.Height; j++)
+        {
+            double gy = offY + j * cellH;
+            dc.DrawLine(GridPen, new Point(offX, gy), new Point(offX + size, gy));
+        }
+
+        // Visited heatmap, walls, and hazards
+        var wallEdgePen = MazeWallEdgePen;
+        var wallInnerBrush = MazeWallInnerBrush;
+        var visitLowBrush = MazeVisitLowBrush;
+        var visitHighBrush = MazeVisitHighBrush;
 
         for (int x = 0; x < maze.Width; x++)
         {
             for (int y = 0; y < maze.Height; y++)
             {
+                var cellRect = new Rect(offX + x * cellW, offY + y * cellH, cellW, cellH);
+
                 if (maze.Walls[x, y])
                 {
-                    dc.DrawRectangle(WallBrush, null, new Rect(offX + x * cellW, offY + y * cellH, cellW + 0.5, cellH + 0.5));
+                    dc.DrawRoundedRectangle(WallBrush, wallEdgePen,
+                        new Rect(cellRect.X + 0.8, cellRect.Y + 0.8, Math.Max(1, cellW - 1.6), Math.Max(1, cellH - 1.6)), 3, 3);
+                    dc.DrawRoundedRectangle(wallInnerBrush, null,
+                        new Rect(cellRect.X + 3, cellRect.Y + 3, Math.Max(1, cellW - 6), Math.Max(1, cellH - 6)), 2, 2);
+                    continue;
+                }
+
+                int visits = maze.VisitCounts[x, y];
+                if (visits > 0)
+                {
+                    dc.DrawRectangle(visits <= 2 ? visitLowBrush : visitHighBrush, null,
+                        new Rect(cellRect.X + 1.5, cellRect.Y + 1.5, Math.Max(1, cellW - 3), Math.Max(1, cellH - 3)));
                 }
             }
         }
 
-        // Exit beacon
-        dc.DrawRoundedRectangle(EmeraldBrush, null,
-            new Rect(offX + maze.ExitX * cellW + 3, offY + maze.ExitY * cellH + 3, cellW - 6, cellH - 6), 4, 4);
+        // Breadcrumb trail
+        if (maze.Trail.Count >= 2)
+        {
+            var trailGeo = new StreamGeometry();
+            using (var ctx = trailGeo.Open())
+            {
+                var p0 = maze.Trail[0];
+                ctx.BeginFigure(new Point(offX + (p0.X + 0.5) * cellW, offY + (p0.Y + 0.5) * cellH), false, false);
+                for (int i = 1; i < maze.Trail.Count; i++)
+                {
+                    var pt = maze.Trail[i];
+                    ctx.LineTo(new Point(offX + (pt.X + 0.5) * cellW, offY + (pt.Y + 0.5) * cellH), true, false);
+                }
+            }
+            trailGeo.Freeze();
+            var trailPen = new Pen(new SolidColorBrush(Color.FromArgb(140, 34, 211, 238)), 2.0);
+            trailPen.Freeze();
+            dc.DrawGeometry(null, trailPen, trailGeo);
+        }
 
-        // Agent
+        // Collectible data gems
+        foreach (var (gx, gy) in maze.Gems)
+        {
+            double cx = offX + (gx + 0.5) * cellW;
+            double cy = offY + (gy + 0.5) * cellH;
+            double r = cellW * (0.26 + 0.04 * pulse);
+            DrawRadialGlow(dc, new Point(cx, cy), cellW * 0.8, Color.FromRgb(251, 191, 36), 0.50);
+
+            var diamond = new StreamGeometry();
+            using (var ctx = diamond.Open())
+            {
+                ctx.BeginFigure(new Point(cx, cy - r), true, true);
+                ctx.LineTo(new Point(cx + r, cy), true, false);
+                ctx.LineTo(new Point(cx, cy + r), true, false);
+                ctx.LineTo(new Point(cx - r, cy), true, false);
+            }
+            diamond.Freeze();
+            dc.DrawGeometry(AmberBrush, null, diamond);
+        }
+
+        // Animated Exit Portal
+        double exX = offX + (maze.ExitX + 0.5) * cellW;
+        double exY = offY + (maze.ExitY + 0.5) * cellH;
+        DrawRadialGlow(dc, new Point(exX, exY), cellW * (1.5 + 0.3 * pulse), Color.FromRgb(52, 211, 153), 0.60);
+        var portalPen = new Pen(EmeraldBrush, 1.8);
+        portalPen.Freeze();
+        dc.DrawEllipse(null, portalPen, new Point(exX, exY), cellW * (0.36 + 0.05 * pulse), cellH * (0.36 + 0.05 * pulse));
+        dc.DrawRoundedRectangle(EmeraldBrush, null,
+            new Rect(offX + maze.ExitX * cellW + cellW * 0.25, offY + maze.ExitY * cellH + cellH * 0.25, cellW * 0.5, cellH * 0.5), 4, 4);
+
+        // Agent lidar sensor beams (Front, Left, Right)
         double ax = offX + (maze.AgentX + 0.5) * cellW;
         double ay = offY + (maze.AgentY + 0.5) * cellH;
-        dc.DrawEllipse(CyanGlow, null, new Point(ax, ay), cellW * 0.34, cellH * 0.34);
-
-        // Direction indicator
         int[] dx = { 0, 1, 0, -1 };
         int[] dy = { -1, 0, 1, 0 };
-        dc.DrawLine(SensorPen, new Point(ax, ay),
-            new Point(ax + dx[maze.AgentDir] * cellW * 0.55, ay + dy[maze.AgentDir] * cellH * 0.55));
+        int[] checkDirs = { maze.AgentDir, (maze.AgentDir + 3) % 4, (maze.AgentDir + 1) % 4 };
+
+        foreach (int dir in checkDirs)
+        {
+            int nx = maze.AgentX + dx[dir];
+            int ny = maze.AgentY + dy[dir];
+            bool blocked = nx < 0 || nx >= maze.Width || ny < 0 || ny >= maze.Height || maze.Walls[nx, ny];
+            double len = blocked ? cellW * 0.58 : cellW * 0.88;
+            var rayPen = new Pen(new SolidColorBrush(blocked ? Color.FromArgb(180, 248, 113, 113) : Color.FromArgb(140, 34, 211, 238)), 1.5);
+            rayPen.Freeze();
+            dc.DrawLine(rayPen, new Point(ax, ay), new Point(ax + dx[dir] * len, ay + dy[dir] * len));
+        }
+
+        // Agent cyber-drone chevron
+        DrawRadialGlow(dc, new Point(ax, ay), cellW * 1.4, Color.FromRgb(34, 211, 238), 0.60);
+        double fx = dx[maze.AgentDir];
+        double fy = dy[maze.AgentDir];
+        double px = -fy;
+        double py = fx;
+        double droneR = cellW * 0.36;
+
+        var droneGeo = new StreamGeometry();
+        using (var ctx = droneGeo.Open())
+        {
+            ctx.BeginFigure(new Point(ax + fx * droneR * 1.15, ay + fy * droneR * 1.15), true, true);
+            ctx.LineTo(new Point(ax - fx * droneR * 0.8 + px * droneR * 0.85, ay - fy * droneR * 0.8 + py * droneR * 0.85), true, false);
+            ctx.LineTo(new Point(ax - fx * droneR * 0.35, ay - fy * droneR * 0.35), true, false);
+            ctx.LineTo(new Point(ax - fx * droneR * 0.8 - px * droneR * 0.85, ay - fy * droneR * 0.8 - py * droneR * 0.85), true, false);
+        }
+        droneGeo.Freeze();
+        dc.DrawGeometry(CyanGlow, null, droneGeo);
+
+        // Top HUD bar
+        string hud = $"SPLIT: {maze.CurrentSplit}  |  STEPS: {maze.StepCount}/{MazeEnvironment.MaxSteps}  |  GEMS: {maze.GemsCollected}/{maze.TotalGems}  |  SEED: #{maze.CurrentMazeSeed & 0xFFFF}";
+        var hudFt = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.5, CyanGlow, dpi);
+        dc.DrawText(hudFt, new Point(offX + 4, Math.Max(4, offY - 19)));
     }
 
     private void RenderRacer(DrawingContext dc, RacerEnvironment racer, double w, double h)
@@ -237,28 +495,41 @@ public sealed class GameArenaCanvas : FrameworkElement
             trackGeo.Freeze();
 
             double roadPx = RacerEnvironment.TrackHalfWidth * 2.0 * size;
+            var curbPen = new Pen(new SolidColorBrush(Color.FromArgb(140, 244, 63, 94)), roadPx + 9)
+            {
+                LineJoin = PenLineJoin.Round,
+                DashStyle = new DashStyle(new double[] { 0.8, 0.8 }, 0)
+            };
             var outerPen = new Pen(new SolidColorBrush(Color.FromRgb(51, 65, 85)), roadPx + 6)
             {
                 LineJoin = PenLineJoin.Round
             };
-            var roadPen = new Pen(new SolidColorBrush(Color.FromRgb(22, 30, 46)), roadPx)
+            var roadPen = new Pen(new SolidColorBrush(Color.FromRgb(18, 25, 40)), roadPx)
             {
                 LineJoin = PenLineJoin.Round
             };
+            dc.DrawGeometry(null, curbPen, trackGeo);
             dc.DrawGeometry(null, outerPen, trackGeo);
             dc.DrawGeometry(null, roadPen, trackGeo);
             dc.DrawGeometry(null, CenterLinePen, trackGeo);
 
-            // Start/Finish marker
+            // Checkered Start/Finish gate
             var s0 = racer.Waypoints[0];
             var s1 = racer.Waypoints[1];
-            double ang = Math.Atan2(s1.Y - s0.Y, s1.X - s0.X) + Math.PI / 2;
+            double ang = Math.Atan2(s1.Y - s0.Y, s1.X - s0.X);
             double sx = offX + s0.X * size;
             double sy = offY + s0.Y * size;
+            dc.PushTransform(new RotateTransform(ang * 180.0 / Math.PI, sx, sy));
             double halfRoad = roadPx * 0.48;
-            dc.DrawLine(new Pen(EmeraldBrush, 3.0),
-                new Point(sx - Math.Cos(ang) * halfRoad, sy - Math.Sin(ang) * halfRoad),
-                new Point(sx + Math.Cos(ang) * halfRoad, sy + Math.Sin(ang) * halfRoad));
+            int checks = 6;
+            double stepY = (halfRoad * 2) / checks;
+            for (int c = 0; c < checks; c++)
+            {
+                double cy = sy - halfRoad + c * stepY;
+                dc.DrawRectangle(c % 2 == 0 ? Brushes.White : Brushes.Black, null, new Rect(sx - 3, cy, 3, stepY));
+                dc.DrawRectangle(c % 2 == 1 ? Brushes.White : Brushes.Black, null, new Rect(sx, cy, 3, stepY));
+            }
+            dc.Pop();
         }
 
         // Render Turbo Boost Pads & Oil Slicks
@@ -283,8 +554,8 @@ public sealed class GameArenaCanvas : FrameworkElement
             }
         }
 
-        // 5 Ray prediction sensors on AI car (shown only when ShowPredictionDetails is enabled)
-        if (ShowPredictionDetails)
+        // 5 Raycast lidar sensors on the car (color-coded by distance)
+        if (ShowPredictionDetails && racer.Cars.Count > 0)
         {
             double cx = offX + racer.CarX * size;
             double cy = offY + racer.CarY * size;
@@ -292,17 +563,49 @@ public sealed class GameArenaCanvas : FrameworkElement
             for (int i = 0; i < 5; i++)
             {
                 double rad = racer.CarAngle + rayAngles[i] * (Math.PI / 180.0);
-                double dist = racer.LastRayDistances[i] * size;
+                double rawDist = racer.LastRayDistances[i];
+                double norm = rawDist / RacerEnvironment.MaxRayDistance;
+                double dist = rawDist * size;
                 double ex = cx + Math.Cos(rad) * dist;
                 double ey = cy + Math.Sin(rad) * dist;
-                dc.DrawLine(SensorPen, new Point(cx, cy), new Point(ex, ey));
-                dc.DrawEllipse(AmberBrush, null, new Point(ex, ey), 2.8, 2.8);
+
+                Brush rayBrush = norm < 0.35 ? CoralBrush : (norm < 0.65 ? AmberBrush : EmeraldBrush);
+                var rayPen = new Pen(rayBrush, 1.6);
+                rayPen.Freeze();
+                dc.DrawLine(rayPen, new Point(cx, cy), new Point(ex, ey));
+                dc.DrawEllipse(rayBrush, null, new Point(ex, ey), 3.0, 3.0);
             }
         }
 
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
-        // Render all 3 competing cars with distinct colors & status badges
+        // Render car trails (exhaust, nitro flame & skid marks)
+        foreach (var car in racer.Cars)
+        {
+            if (car.Trail.Count < 2) continue;
+            Color baseCol = car.Id switch
+            {
+                0 => Color.FromRgb(34, 211, 238),
+                1 => Color.FromRgb(244, 63, 94),
+                _ => Color.FromRgb(245, 158, 11)
+            };
+
+            for (int t = 1; t < car.Trail.Count; t++)
+            {
+                var pA = car.Trail[t - 1];
+                var pB = car.Trail[t];
+                double alpha = (double)t / car.Trail.Count;
+                Color segCol = pB.Boosting
+                    ? Color.FromRgb(52, 211, 153)
+                    : (pB.Sliding ? Color.FromRgb(148, 163, 184) : baseCol);
+                byte a = (byte)(alpha * (pB.Boosting ? 190 : 95));
+                var tPen = new Pen(new SolidColorBrush(Color.FromArgb(a, segCol.R, segCol.G, segCol.B)), pB.Boosting ? 3.5 : 2.0);
+                tPen.Freeze();
+                dc.DrawLine(tPen, new Point(offX + pA.X * size, offY + pA.Y * size), new Point(offX + pB.X * size, offY + pB.Y * size));
+            }
+        }
+
+        // Render all 3 competing cars with distinct colors, aura & status badges
         foreach (var car in racer.Cars)
         {
             double rx = offX + car.X * size;
@@ -316,28 +619,29 @@ public sealed class GameArenaCanvas : FrameworkElement
             if (car.IsEliminated)
                 bodyBrush = new SolidColorBrush(Color.FromArgb(120, 148, 163, 184));
 
+            if (!car.IsEliminated && car.BoostTicks > 0)
+                DrawRadialGlow(dc, new Point(rx, ry), 22, Color.FromRgb(52, 211, 153), 0.55);
+            else if (!car.IsEliminated && car.OilTicks > 0)
+                dc.DrawEllipse(null, new Pen(AmberBrush, 1.4), new Point(rx, ry), 14, 14);
+
             dc.PushTransform(new RotateTransform(car.Angle * 180.0 / Math.PI, rx, ry));
-            dc.DrawRoundedRectangle(bodyBrush, new Pen(Brushes.White, car.IsAiAgent ? 1.4 : 0.8),
-                new Rect(rx - 10, ry - 6, 20, 12), 3, 3);
-            dc.DrawRectangle(Brushes.White, null, new Rect(rx - 7, ry - 1.2, 12, 2.4));
-            dc.DrawRectangle(Brushes.White, null, new Rect(rx + 6, ry - 4.2, 3, 2.2));
-            dc.DrawRectangle(Brushes.White, null, new Rect(rx + 6, ry + 2.0, 3, 2.2));
+            // Rear wing + sleek chassis + cockpit + headlights
+            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(15, 23, 42)), null, new Rect(rx - 11, ry - 7, 3, 14));
+            dc.DrawRoundedRectangle(bodyBrush, new Pen(Brushes.White, 1.4),
+                new Rect(rx - 9, ry - 5.5, 19, 11), 3.5, 3.5);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(15, 23, 42)), null,
+                new Rect(rx - 2, ry - 3, 7, 6), 2, 2);
+            dc.DrawRectangle(Brushes.White, null, new Rect(rx + 7, ry - 4.2, 2.5, 2.0));
+            dc.DrawRectangle(Brushes.White, null, new Rect(rx + 7, ry + 2.2, 2.5, 2.0));
             dc.Pop();
 
-            string badge = car.IsEliminated ? "OUT" : (car.FinishedLap ? "GOAL" : $"{car.Position}");
-            Brush badgeBrush = car.IsEliminated ? CoralBrush : (car.FinishedLap ? EmeraldBrush : Brushes.White);
-            var badgeFt = new FormattedText(badge, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.0, badgeBrush, dpi);
-            dc.DrawText(badgeFt, new Point(rx - badgeFt.Width / 2, ry - 19));
-        }
-
-        // Render Collision Sparks
-        foreach (var sp in racer.Sparks)
-        {
-            double sx = offX + sp.X * size;
-            double sy = offY + sp.Y * size;
-            double sr = 4.0 + (10 - sp.TicksLeft) * 0.8;
-            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(sp.TicksLeft * 25), 251, 191, 36)),
-                new Pen(Brushes.White, 1.0), new Point(sx, sy), sr, sr);
+            if (car.IsEliminated || car.FinishedLap)
+            {
+                string badge = car.IsEliminated ? "OUT" : "GOAL";
+                Brush badgeBrush = car.IsEliminated ? CoralBrush : EmeraldBrush;
+                var badgeFt = new FormattedText(badge, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.0, badgeBrush, dpi);
+                dc.DrawText(badgeFt, new Point(rx - badgeFt.Width / 2, ry - 20));
+            }
         }
 
         // Race HUD Banner
@@ -345,292 +649,147 @@ public sealed class GameArenaCanvas : FrameworkElement
         dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(offX + 10, offY + 8, size - 20, 26), 6, 6);
         string lapStr = racer.LastLapSteps > 0 ? $"{racer.LastLapSteps}s" : "--";
         string bestLapStr = racer.BestLapSteps > 0 ? $"{racer.BestLapSteps}s" : "--";
-        static string CarTag(RacerCar c) => c.IsEliminated ? "OUT" : (c.FinishedLap ? "GOAL" : $"{c.TrackProgress * 100:F0}%");
-        string standings = racer.Cars.Count >= 3
-            ? $"CYAN: {CarTag(racer.Cars[0])}  RED: {CarTag(racer.Cars[1])}  AMBER: {CarTag(racer.Cars[2])}"
-            : $"LAP: {racer.LapsCompleted}";
-        string raceHud = $"POS: {racer.AiPosition}/3   |   {standings}   |   LAST: {lapStr}   |   BEST: {bestLapStr}";
+        string speedPct = $"{(racer.CarSpeed / RacerEnvironment.MaxSpeed) * 100:F0}%";
+        string raceHud = $"LAPS: {racer.LapsCompleted}   |   PROGRESS: {racer.TrackProgress * 100:F0}%   |   SPEED: {speedPct}   |   LAST: {lapStr}   |   BEST: {bestLapStr}";
         var hudFt = new FormattedText(raceHud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.5, Brushes.White, dpi);
         dc.DrawText(hudFt, new Point(offX + 20, offY + 13));
-
-        // Championship Ranking Panel (placed in the empty left margin outside the track when space allows)
-        if (racer.Cars.Count >= 3)
-        {
-            var ranked = new List<RacerCar>(racer.Cars);
-            ranked.Sort((a, b) => b.TotalPoints.CompareTo(a.TotalPoints));
-
-            double panelW = 190;
-            double panelH = 74;
-            double panelX = offX >= panelW + 18 ? offX - panelW - 10 : offX + 10;
-            double panelY = offX >= panelW + 18 ? offY + 8 : offY + 40;
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(205, 10, 16, 28)), BorderPen,
-                new Rect(panelX, panelY, panelW, panelH), 6, 6);
-
-            var titleFt = new FormattedText("🏆 CHAMPIONSHIP RANKING", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.5, AmberBrush, dpi);
-            dc.DrawText(titleFt, new Point(panelX + 8, panelY + 5));
-
-            for (int r = 0; r < ranked.Count; r++)
-            {
-                var c = ranked[r];
-                double rowY = panelY + 22 + r * 16;
-                Brush dotBrush = c.Id switch { 0 => CyanGlow, 1 => CoralBrush, _ => AmberBrush };
-                dc.DrawEllipse(dotBrush, null, new Point(panelX + 14, rowY + 6), 4, 4);
-
-                string rowTxt = $"{r + 1}°  {c.Name,-14}  {c.TotalPoints,3} pts";
-                var rowFt = new FormattedText(rowTxt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.5, Brushes.White, dpi);
-                dc.DrawText(rowFt, new Point(panelX + 24, rowY));
-            }
-        }
     }
 
-    private void RenderSurvival(DrawingContext dc, SurvivalEnvironment surv, double w, double h)
+    private void RenderCatch(DrawingContext dc, CatchEnvironment catchEnv, double w, double h)
     {
         double size = Math.Min(w, h) - 20;
         double offX = (w - size) / 2;
         double offY = (h - size) / 2;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        double pulse = 0.5 + 0.5 * Math.Sin(Environment.TickCount64 * 0.006);
+        double pulse = 0.5 + 0.5 * Math.Sin(Environment.TickCount64 * 0.008);
 
-        // 1. Dusty alien desert terrain with radial lighting + subtle tactical grid
-        var floorRect = new Rect(offX, offY, size, size);
-        var desertBrush = new RadialGradientBrush(
-            Color.FromRgb(92, 76, 58),
-            Color.FromRgb(34, 27, 21));
-        dc.DrawRoundedRectangle(desertBrush, new Pen(new SolidColorBrush(Color.FromRgb(180, 68, 24)), 2.0), floorRect, 8, 8);
+        var arenaRect = new Rect(offX, offY, size, size);
+        dc.DrawRoundedRectangle(new LinearGradientBrush(Color.FromRgb(8, 13, 28), Color.FromRgb(17, 25, 45), 90),
+            BorderPen, arenaRect, 12, 12);
+        dc.PushClip(new RectangleGeometry(arenaRect, 12, 12));
 
-        // Subtle rocky ground speckles
-        var rockSpeck = new SolidColorBrush(Color.FromArgb(45, 20, 14, 10));
-        for (int i = 0; i < 18; i++)
+        // Subtle starfield
+        for (int i = 0; i < 32; i++)
         {
-            double rx = offX + ((i * 73 + 19) % 94 + 3) / 100.0 * size;
-            double ry = offY + ((i * 47 + 31) % 92 + 4) / 100.0 * size;
-            dc.DrawEllipse(rockSpeck, null, new Point(rx, ry), 4 + (i % 4) * 2.5, 3 + (i % 3) * 2.0);
+            double sx = offX + ((i * 193 + 37) % 991) / 991.0 * size;
+            double sy = offY + ((i * 271 + 61) % 887) / 887.0 * size;
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(95, 203, 213, 225)), null, new Point(sx, sy), 1.1, 1.1);
         }
 
-        // Red-orange perimeter danger vignette
-        var dangerFrame = new RadialGradientBrush(
-            Color.FromArgb(0, 220, 38, 38),
-            Color.FromArgb((byte)(surv.Health < 45 ? 115 : 55), 220, 38, 38))
+        // Falling items (Orbs, 5-point Bonus Stars, Spiked Plasma Bombs)
+        foreach (var item in catchEnv.Items)
         {
-            RadiusX = 0.72,
-            RadiusY = 0.72
-        };
-        dc.DrawRoundedRectangle(dangerFrame, null, floorRect, 8, 8);
-
-        // 2. Energy Dome Shelter (Safe Zone)
-        double sx = offX + surv.ShelterX * size;
-        double sy = offY + surv.ShelterY * size;
-        double sr = surv.ShelterRadius * size;
-        var domeBrush = new RadialGradientBrush(
-            Color.FromArgb((byte)(65 + pulse * 25), 16, 185, 129),
-            Color.FromArgb(12, 16, 185, 129));
-        dc.DrawEllipse(domeBrush, null, new Point(sx, sy), sr, sr);
-        dc.DrawEllipse(null, new Pen(EmeraldBrush, 1.8) { DashStyle = DashStyles.Dash }, new Point(sx, sy), sr, sr);
-        dc.DrawEllipse(CyanGlow, new Pen(Brushes.White, 1.2), new Point(sx, sy), 6, 6);
-        var shelterTag = new FormattedText("SAFE ZONE", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            HudFont, 8.5, EmeraldBrush, dpi);
-        dc.DrawText(shelterTag, new Point(sx - shelterTag.Width / 2, sy + sr * 0.56));
-
-        // 3. Rock / Ruin Cover Obstacles with ground shadows
-        var shadowBrush = new SolidColorBrush(Color.FromArgb(140, 10, 8, 6));
-        var rockBrush = new LinearGradientBrush(
-            Color.FromRgb(74, 61, 49),
-            Color.FromRgb(38, 30, 24), 50);
-        var rockEdge = new Pen(new SolidColorBrush(Color.FromRgb(118, 98, 78)), 1.3);
-        foreach (var o in surv.Obstacles)
-        {
-            var r = new Rect(offX + o.X * size, offY + o.Y * size, o.W * size, o.H * size);
-            dc.DrawRoundedRectangle(shadowBrush, null, new Rect(r.X + 5, r.Y + 6, r.Width, r.Height), 7, 7);
-            dc.DrawRoundedRectangle(rockBrush, rockEdge, r, 7, 7);
-        }
-
-        // 4. Stylized Resources
-        foreach (var r in surv.Resources)
-        {
-            double rx = offX + r.X * size;
-            double ry = offY + r.Y * size;
-            double glowR = 9 + pulse * 2.5;
-
-            if (r.Kind == ResourceKind.Food)
+            double ix = offX + item.X * size;
+            double iy = offY + item.Y * size;
+            if (item.Kind == FallingItemKind.Bomb)
             {
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(55, 52, 211, 153)), null, new Point(rx, ry), glowR, glowR);
-                dc.DrawRoundedRectangle(EmeraldBrush, new Pen(Brushes.White, 1), new Rect(rx - 6, ry - 6, 12, 12), 3, 3);
-                dc.DrawLine(new Pen(Brushes.White, 2), new Point(rx - 3.5, ry), new Point(rx + 3.5, ry));
-                dc.DrawLine(new Pen(Brushes.White, 2), new Point(rx, ry - 3.5), new Point(rx, ry + 3.5));
+                double r = Math.Max(9, size * 0.019);
+                var dangerHalo = new RadialGradientBrush(
+                    Color.FromArgb((byte)(120 + pulse * 60), 239, 68, 68),
+                    Color.FromArgb(0, 239, 68, 68));
+                dc.DrawEllipse(dangerHalo, null, new Point(ix, iy), r * 2.2, r * 2.2);
+
+                // 8 hazard spikes
+                var spikePen = new Pen(new SolidColorBrush(Color.FromRgb(148, 163, 184)), 2.0) { EndLineCap = PenLineCap.Round };
+                for (int s = 0; s < 8; s++)
+                {
+                    double ang = s * Math.PI / 4.0 + Environment.TickCount64 * 0.002;
+                    dc.DrawLine(spikePen,
+                        new Point(ix + Math.Cos(ang) * r * 0.7, iy + Math.Sin(ang) * r * 0.7),
+                        new Point(ix + Math.Cos(ang) * r * 1.32, iy + Math.Sin(ang) * r * 1.32));
+                }
+
+                // Metallic bomb body + pulsing red core
+                var bombGrad = new RadialGradientBrush(Color.FromRgb(71, 85, 105), Color.FromRgb(15, 23, 42))
+                {
+                    GradientOrigin = new Point(0.35, 0.35)
+                };
+                dc.DrawEllipse(bombGrad, new Pen(CoralBrush, 1.4), new Point(ix, iy), r, r);
+                dc.DrawEllipse(CoralBrush, null, new Point(ix, iy), r * (0.35 + pulse * 0.15), r * (0.35 + pulse * 0.15));
+
+                // Top fuse spark
+                dc.DrawLine(new Pen(AmberBrush, 1.5), new Point(ix, iy - r), new Point(ix + 3, iy - r - 4));
+                dc.DrawEllipse(Brushes.Yellow, null, new Point(ix + 3, iy - r - 4), 2.2, 2.2);
             }
-            else if (r.Kind == ResourceKind.Energy)
+            else if (item.Kind == FallingItemKind.BonusStar)
             {
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(65, 251, 191, 36)), null, new Point(rx, ry), glowR, glowR);
-                dc.DrawEllipse(AmberBrush, new Pen(Brushes.White, 1), new Point(rx, ry), 6, 6);
+                double rOuter = Math.Max(11, size * 0.023);
+                double rInner = rOuter * 0.46;
+                var starHalo = new RadialGradientBrush(
+                    Color.FromArgb((byte)(110 + pulse * 60), 251, 191, 36),
+                    Color.FromArgb(0, 251, 191, 36));
+                dc.DrawEllipse(starHalo, null, new Point(ix, iy), rOuter * 2.0, rOuter * 2.0);
+
+                var starGeo = new StreamGeometry();
+                using (var ctx = starGeo.Open())
+                {
+                    double rot = Environment.TickCount64 * 0.0025;
+                    for (int p = 0; p < 10; p++)
+                    {
+                        double rad = (p % 2 == 0) ? rOuter : rInner;
+                        double ang = rot + p * Math.PI / 5.0 - Math.PI / 2.0;
+                        var pt = new Point(ix + Math.Cos(ang) * rad, iy + Math.Sin(ang) * rad);
+                        if (p == 0) ctx.BeginFigure(pt, true, true);
+                        else ctx.LineTo(pt, true, true);
+                    }
+                }
+                starGeo.Freeze();
+                var starGrad = new RadialGradientBrush(Color.FromRgb(254, 240, 138), Color.FromRgb(217, 119, 6));
+                dc.DrawGeometry(starGrad, new Pen(Brushes.White, 1.2), starGeo);
             }
             else
             {
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(65, 34, 211, 238)), null, new Point(rx, ry), glowR, glowR);
-                dc.PushTransform(new RotateTransform(45, rx, ry));
-                dc.DrawRoundedRectangle(CyanGlow, new Pen(Brushes.White, 1), new Rect(rx - 5, ry - 5, 10, 10), 2, 2);
-                dc.Pop();
+                double r = Math.Max(8.5, size * 0.018);
+                var orbHalo = new RadialGradientBrush(
+                    Color.FromArgb((byte)(100 + pulse * 55), 52, 211, 153),
+                    Color.FromArgb(0, 52, 211, 153));
+                dc.DrawEllipse(orbHalo, null, new Point(ix, iy), r * 2.2, r * 2.2);
+
+                var orbGrad = new RadialGradientBrush(Color.FromRgb(167, 243, 208), Color.FromRgb(5, 150, 105))
+                {
+                    GradientOrigin = new Point(0.32, 0.32)
+                };
+                dc.DrawEllipse(orbGrad, new Pen(Brushes.White, 1.2), new Point(ix, iy), r, r);
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(180, 255, 255, 255)), null,
+                    new Point(ix - r * 0.3, iy - r * 0.3), r * 0.24, r * 0.24);
             }
         }
 
-        // 5. Arachnid Alien Enemies (segmented carapace + 6 jointed legs + ground shadow)
-        var violetBrush = new SolidColorBrush(Color.FromRgb(167, 139, 250));
-        var chitinBrown = new SolidColorBrush(Color.FromRgb(138, 92, 62));
-        var chitinRed = new SolidColorBrush(Color.FromRgb(185, 62, 52));
-        foreach (var e in surv.Enemies)
-        {
-            double ex = offX + e.X * size;
-            double ey = offY + e.Y * size;
-            var shellBrush = e.Behavior switch
-            {
-                EnemyBehavior.Aggressive => chitinRed,
-                EnemyBehavior.Fleeing => violetBrush,
-                _ => chitinBrown
-            };
-            var accentBrush = e.Behavior switch
-            {
-                EnemyBehavior.Aggressive => CoralBrush,
-                EnemyBehavior.Fleeing => violetBrush,
-                _ => AmberBrush
-            };
+        // Sci-fi Energy Catcher Paddle
+        double px = offX + catchEnv.PaddleX * size;
+        double py = offY + CatchEnvironment.PaddleY * size;
+        double pw = CatchEnvironment.PaddleHalfWidth * 2 * size;
+        double ph = Math.Max(15, size * 0.03);
 
-            // Ground shadow
-            dc.DrawEllipse(shadowBrush, null, new Point(ex + 3, ey + 4), 10, 8);
+        var fieldGlow = new RadialGradientBrush(
+            Color.FromArgb((byte)(70 + pulse * 35), 34, 211, 238),
+            Color.FromArgb(0, 34, 211, 238));
+        dc.DrawEllipse(fieldGlow, null, new Point(px, py - ph * 0.5), pw * 0.65, ph * 1.4);
 
-            double ang = Math.Atan2(e.Vy, e.Vx) * 180.0 / Math.PI;
-            dc.PushTransform(new RotateTransform(ang, ex, ey));
-            var legPen = new Pen(new SolidColorBrush(Color.FromRgb(42, 28, 20)), 2.0);
-            // 6 articulated arachnid legs
-            for (int side = -1; side <= 1; side += 2)
-            {
-                dc.DrawLine(legPen, new Point(ex - 2, ey + side * 3), new Point(ex - 9, ey + side * 11));
-                dc.DrawLine(legPen, new Point(ex + 1, ey + side * 3), new Point(ex + 2, ey + side * 12));
-                dc.DrawLine(legPen, new Point(ex + 4, ey + side * 3), new Point(ex + 10, ey + side * 10));
-            }
-            // Abdomen + thorax carapace
-            dc.DrawEllipse(shellBrush, new Pen(Brushes.Black, 1.1), new Point(ex - 3, ey), 6.5, 5.2);
-            dc.DrawEllipse(accentBrush, new Pen(Brushes.Black, 1.0), new Point(ex + 4, ey), 4.2, 3.6);
-            // Glowing eyes
-            dc.DrawEllipse(Brushes.Yellow, null, new Point(ex + 6.5, ey - 1.5), 1.3, 1.3);
-            dc.DrawEllipse(Brushes.Yellow, null, new Point(ex + 6.5, ey + 1.5), 1.3, 1.3);
-            dc.Pop();
+        // Magnetic catch field line above tray
+        dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb((byte)(150 + pulse * 80), 34, 211, 238)), 2.2),
+            new Point(px - pw * 0.44, py - ph * 0.72), new Point(px + pw * 0.44, py - ph * 0.72));
 
-            // Mini HP bar
-            double hpRatio = Math.Clamp(e.Hp / 30.0, 0.0, 1.0);
-            dc.DrawRectangle(Brushes.Black, null, new Rect(ex - 9, ey - 14, 18, 2.8));
-            dc.DrawRectangle(accentBrush, null, new Rect(ex - 9, ey - 14, 18 * hpRatio, 2.8));
-        }
+        // Metallic chassis + glowing core
+        var chassisBrush = new LinearGradientBrush(Color.FromRgb(51, 65, 85), Color.FromRgb(15, 23, 42), 90);
+        dc.DrawRoundedRectangle(chassisBrush, new Pen(CyanGlow, 1.8),
+            new Rect(px - pw / 2, py - ph / 2, pw, ph), 6, 6);
+        dc.DrawRoundedRectangle(CyanGlow, null,
+            new Rect(px - pw * 0.32, py - 2.5, pw * 0.64, 5), 2.5, 2.5);
 
-        // 6. Combat Effects: explosions, smoke & floating damage numbers
-        foreach (var fx in surv.Effects)
-        {
-            double fxX = offX + fx.X * size;
-            double fxY = offY + fx.Y * size;
-            if (fx.IsExplosion)
-            {
-                double r = (20 - fx.Ttl) * 1.4;
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(fx.Ttl * 10), 251, 146, 60)), null, new Point(fxX, fxY), r, r);
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(fx.Ttl * 8), 30, 25, 22)), null, new Point(fxX + 4, fxY - 4), r * 0.7, r * 0.7);
-            }
-            else if (!string.IsNullOrEmpty(fx.Text))
-            {
-                var dmgFt = new FormattedText(fx.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                    HudFont, 12, Brushes.White, dpi);
-                dc.DrawText(dmgFt, new Point(fxX - 6, fxY - 24 + fx.Ttl * 0.6));
-            }
-        }
+        // Side emitter pods
+        dc.DrawEllipse(Brushes.White, new Pen(CyanGlow, 1.5), new Point(px - pw / 2 + 4, py), 4.5, 4.5);
+        dc.DrawEllipse(Brushes.White, new Pen(CyanGlow, 1.5), new Point(px + pw / 2 - 4, py), 4.5, 4.5);
 
-        // 7. Plasma Beam Attack
-        if (surv.LastShotLine is { } shot)
-        {
-            var p1 = new Point(offX + shot.X1 * size, offY + shot.Y1 * size);
-            var p2 = new Point(offX + shot.X2 * size, offY + shot.Y2 * size);
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(130, 56, 189, 248)), 8.0), p1, p2);
-            dc.DrawLine(new Pen(Brushes.White, 2.5), p1, p2);
-            dc.DrawEllipse(CyanGlow, null, p2, 7, 7);
-        }
-
-        // 8. Player Exo-Suit Mech / Cyber-Ranger + Companion Drone
-        double px = offX + surv.PlayerX * size;
-        double py = offY + surv.PlayerY * size;
-        double pAngDeg = surv.PlayerAngle * 180.0 / Math.PI;
-
-        // Ground shadow & subtle energy aura
-        dc.DrawEllipse(shadowBrush, null, new Point(px + 3, py + 5), 11, 9);
-        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(40, 34, 211, 238)), null, new Point(px, py), 18, 18);
-
-        dc.PushTransform(new RotateTransform(pAngDeg, px, py));
-
-        // Subtle forward plasma sight cone
-        var coneBrush = new SolidColorBrush(Color.FromArgb(35, 34, 211, 238));
-        var coneGeo = new StreamGeometry();
-        using (var ctx = coneGeo.Open())
-        {
-            ctx.BeginFigure(new Point(px + 10, py + 3), true, true);
-            ctx.LineTo(new Point(px + 34, py - 8), true, false);
-            ctx.LineTo(new Point(px + 34, py + 12), true, false);
-        }
-        coneGeo.Freeze();
-        dc.DrawGeometry(coneBrush, null, coneGeo);
-
-        // Backpack reactor core (back)
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(30, 41, 59)), new Pen(CyanGlow, 1.0),
-            new Rect(px - 10, py - 5, 5, 10), 1.5, 1.5);
-        dc.DrawEllipse(CyanGlow, null, new Point(px - 7.5, py), 1.8, 1.8);
-
-        // Armored shoulder pauldrons & torso
-        var armorBrush = new SolidColorBrush(Color.FromRgb(38, 52, 74));
-        var armorPen = new Pen(new SolidColorBrush(Color.FromRgb(148, 163, 184)), 1.2);
-        dc.DrawRoundedRectangle(armorBrush, armorPen, new Rect(px - 5, py - 9, 10, 6), 2, 2); // Left shoulder
-        dc.DrawRoundedRectangle(armorBrush, armorPen, new Rect(px - 5, py + 3, 10, 6), 2, 2);  // Right shoulder
-        dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(20, 30, 48)), armorPen, new Point(px, py), 6.5, 6.5);
-
-        // Plasma Rifle / Energy Blade extended on right arm
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(15, 23, 42)), new Pen(CyanGlow, 1.1),
-            new Rect(px + 2, py + 2.5, 13, 3.8), 1, 1);
-        dc.DrawEllipse(Brushes.White, null, new Point(px + 15, py + 4.4), 1.8, 1.8);
-
-        // Helmet + glowing cyan visor
-        dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(51, 65, 85)), new Pen(Brushes.Black, 1.0), new Point(px + 1, py), 4.6, 4.6);
-        dc.DrawRoundedRectangle(CyanGlow, null, new Rect(px + 2.5, py - 2.6, 2.8, 5.2), 1, 1);
+        // Top HUD
+        var hudBg = new SolidColorBrush(Color.FromArgb(210, 10, 16, 28));
+        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(offX + 10, offY + 8, size - 20, 32), 7, 7);
+        string livesStr = new string('♥', Math.Max(0, catchEnv.Lives));
+        string hud = $"🎯 CAUGHT: {catchEnv.OrbsCaught} (Best: {catchEnv.BestOrbs})   |   LIVES: {livesStr}   |   STEP: {catchEnv.StepCount}   |   {catchEnv.LastOutcomeSummary}";
+        var ft = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.2, Brushes.White, dpi);
+        dc.DrawText(ft, new Point(offX + (size - ft.Width) / 2, offY + 16));
 
         dc.Pop();
-
-        // Companion drone orbiting
-        double dAng = Environment.TickCount64 * 0.004;
-        dc.DrawEllipse(CyanGlow, new Pen(Brushes.White, 1.0),
-            new Point(px + Math.Cos(dAng) * 18, py + Math.Sin(dAng) * 18), 3.8, 3.8);
-
-        // 9. Riftbreaker-style Corner HUD (Top-right Timer, Bottom-left Bars, Bottom-right Mini-Radar)
-        // Top-right timer
-        int mins = surv.StepCount / 60;
-        int secs = surv.StepCount % 60;
-        var timerFt = new FormattedText($"{mins:D2}:{secs:D2}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            HudFont, 16, Brushes.White, dpi);
-        dc.DrawText(timerFt, new Point(offX + size - timerFt.Width - 14, offY + 10));
-
-        // Bottom-left tactical bars
-        var hudBg = new SolidColorBrush(Color.FromArgb(200, 14, 12, 10));
-        var amberBorder = new Pen(new SolidColorBrush(Color.FromRgb(217, 119, 6)), 1.3);
-        dc.DrawRoundedRectangle(hudBg, amberBorder, new Rect(offX + 10, offY + size - 54, 175, 44), 5, 5);
-        dc.DrawRectangle(WallBrush, null, new Rect(offX + 18, offY + size - 44, 110, 8));
-        dc.DrawRectangle(surv.Health > 35 ? EmeraldBrush : CoralBrush, null,
-            new Rect(offX + 18, offY + size - 44, 110 * Math.Clamp(surv.Health / 100.0, 0, 1), 8));
-        dc.DrawRectangle(WallBrush, null, new Rect(offX + 18, offY + size - 30, 110, 7));
-        dc.DrawRectangle(AmberBrush, null,
-            new Rect(offX + 18, offY + size - 30, 110 * Math.Clamp(surv.Energy / 100.0, 0, 1), 7));
-        var ammoFt = new FormattedText($"{surv.Ammo}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            HudFont, 16, Brushes.White, dpi);
-        dc.DrawText(ammoFt, new Point(offX + 142, offY + size - 44));
-
-        // Bottom-right Mini-Radar
-        double radarSize = 68;
-        double rx0 = offX + size - radarSize - 10;
-        double ry0 = offY + size - radarSize - 10;
-        dc.DrawRectangle(hudBg, amberBorder, new Rect(rx0, ry0, radarSize, radarSize));
-        dc.DrawEllipse(EmeraldBrush, null, new Point(rx0 + surv.ShelterX * radarSize, ry0 + surv.ShelterY * radarSize), 2.5, 2.5);
-        foreach (var e in surv.Enemies)
-            dc.DrawEllipse(CoralBrush, null, new Point(rx0 + e.X * radarSize, ry0 + e.Y * radarSize), 1.8, 1.8);
-        dc.DrawEllipse(CyanGlow, null, new Point(rx0 + surv.PlayerX * radarSize, ry0 + surv.PlayerY * radarSize), 2.5, 2.5);
     }
 
     private void RenderEcosystem(DrawingContext dc, EcosystemEnvironment eco, double w, double h)
@@ -674,22 +833,31 @@ public sealed class GameArenaCanvas : FrameworkElement
             dc.DrawEllipse(moteBrush, null, new Point(mx, my), 1.6, 1.6);
         }
 
-        // 2. Organic Plant & Meat Pellets
+        // 2. Organic Plant, Meat & Toxic Pellets
         foreach (var p in eco.Pellets)
         {
             double px = offX + p.X * size;
             double py = offY + p.Y * size;
             if (p.Kind == PelletKind.Plant)
             {
+                // Glowing Green Algae Food
+                DrawRadialGlow(dc, new Point(px, py), 12, Color.FromRgb(52, 211, 153), 0.4);
                 dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(35 + pulse * 20), 52, 211, 153)), null,
                     new Point(px, py), 8.5, 8.5);
-                // Multi-lobed organic algae cluster
-                dc.DrawEllipse(EmeraldBrush, null, new Point(px - 1.6, py - 1.2), 2.5, 2.5);
-                dc.DrawEllipse(EmeraldBrush, null, new Point(px + 1.8, py - 0.8), 2.3, 2.3);
-                dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(167, 243, 208)), null, new Point(px, py + 1.4), 2.2, 2.2);
+                dc.DrawEllipse(EmeraldBrush, null, new Point(px - 1.6, py - 1.2), 2.7, 2.7);
+                dc.DrawEllipse(EmeraldBrush, null, new Point(px + 1.8, py - 0.8), 2.5, 2.5);
+                dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(167, 243, 208)), null, new Point(px, py + 1.4), 2.3, 2.3);
+            }
+            else if (p.Kind == PelletKind.Toxic)
+            {
+                // Glowing Red Toxic Food (Shrinks agent size!)
+                DrawRadialGlow(dc, new Point(px, py), 14, Color.FromRgb(239, 68, 68), 0.55);
+                dc.DrawEllipse(CoralBrush, null, new Point(px, py), 5.5, 5.5);
+                dc.DrawEllipse(Brushes.DarkRed, null, new Point(px, py), 2.8, 2.8);
             }
             else
             {
+                // Meat Pellets
                 dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(55, 248, 113, 113)), null, new Point(px, py), 8.5, 8.5);
                 dc.DrawEllipse(CoralBrush, new Pen(new SolidColorBrush(Color.FromRgb(127, 29, 29)), 0.9), new Point(px, py), 4.2, 3.4);
                 dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(254, 202, 202)), null, new Point(px - 1, py - 1), 1.3, 1.3);
@@ -713,15 +881,25 @@ public sealed class GameArenaCanvas : FrameworkElement
                 BibiteSpecies.PlayerOffspring => Color.FromRgb(186, 230, 253),
                 _ => Color.FromRgb(167, 243, 208)
             };
-            DrawBibite(dc, bx, by, b.Angle, primary, core, b.Energy / EcosystemEnvironment.MaxEnergy,
-                isPredator: b.Species == BibiteSpecies.Predator, isFocal: false, timeSec: timeSec);
+            float energyRatio = b.Energy / EcosystemEnvironment.MaxEnergy;
+            DrawBibite(dc, bx, by, b.Angle, primary, core, energyRatio,
+                isPredator: b.Species == BibiteSpecies.Predator, isFocal: false, timeSec: timeSec, sizeScale: 1.0f);
+
+            // Show numeric health/energy for predators
+            if (b.Species == BibiteSpecies.Predator)
+            {
+                var hpText = new FormattedText($"{b.Energy:F0}", CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, HudFont, 8.5, Brushes.White, dpi);
+                dc.DrawText(hpText, new Point(bx - hpText.Width / 2, by - 18));
+            }
         }
 
-        // 4. Focal 103KNN Bibite
+        // 4. Focal 103KNN Bibite (distinctive Bright Gold to stand out from herbivores/predators)
         double fx = offX + eco.PlayerX * size;
         double fy = offY + eco.PlayerY * size;
-        DrawBibite(dc, fx, fy, eco.PlayerAngle, Color.FromRgb(34, 211, 238), Color.FromRgb(224, 242, 254),
-            eco.Energy / EcosystemEnvironment.MaxEnergy, isPredator: false, isFocal: true, timeSec: timeSec);
+        float playerHealthRatio = eco.Health / EcosystemEnvironment.MaxHealth;
+        DrawBibite(dc, fx, fy, eco.PlayerAngle, Color.FromRgb(250, 204, 21), Color.FromRgb(254, 249, 195),
+            playerHealthRatio, isPredator: false, isFocal: true, timeSec: timeSec, sizeScale: eco.PlayerSizeScale);
 
         // 5. Scientific Glass HUD
         var hudBg = new SolidColorBrush(Color.FromArgb(205, 5, 14, 24));
@@ -746,17 +924,28 @@ public sealed class GameArenaCanvas : FrameworkElement
             new Rect(curX, barY, 56 * Math.Clamp(eco.Health / 100.0, 0, 1), 9), 3, 3);
         curX += 68;
 
-        var statsFt = new FormattedText($"GEN {eco.Generation}   |   OFFSPRING {eco.OffspringCount}   |   POP {eco.Bibites.Count + 1}   |   TIME {eco.StepCount}",
-            CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.5, Brushes.White, dpi);
+        Brush seasonBrush = eco.CurrentSeason switch
+        {
+            EcoSeason.Spring => EmeraldBrush,
+            EcoSeason.Summer => AmberBrush,
+            EcoSeason.Autumn => CoralBrush,
+            _ => CyanGlow
+        };
+
+        var statsFt = new FormattedText($"{eco.CurrentSeason.ToString().ToUpper()} | SIZE {eco.PlayerSizeScale:F1}x | HP {eco.Health:F0} | KILLS {eco.PredatorKills} | FOOD {eco.Pellets.Count}",
+            CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.5, seasonBrush, dpi);
         dc.DrawText(statsFt, new Point(curX, barY - 2));
     }
 
     private static void DrawBibite(DrawingContext dc, double x, double y, float angleRad,
-        Color primary, Color core, float energyRatio, bool isPredator, bool isFocal, double timeSec)
+        Color primary, Color core, float energyRatio, bool isPredator, bool isFocal, double timeSec, float sizeScale = 1.0f)
     {
         double deg = angleRad * 180.0 / Math.PI;
-        double rx = isFocal ? 11.5 : (isPredator ? 10.5 : 8.5);
-        double ry = isFocal ? 7.2 : (isPredator ? 6.5 : 5.5);
+        double baseRadius = 10.0;
+        double rx = baseRadius * energyRatio * sizeScale;
+        double ry = rx * 0.7; // Maintain aspect ratio
+        rx = Math.Max(4, rx); // Minimum size
+        ry = Math.Max(3, ry);
         double swimWave = Math.Sin(timeSec * (isFocal ? 10.0 : 7.0) + x * 0.1) * 3.2;
 
         // Soft bioluminescent aura
@@ -831,537 +1020,427 @@ public sealed class GameArenaCanvas : FrameworkElement
         dc.Pop();
     }
 
-    private void RenderConquest(DrawingContext dc, ConquestEnvironment conq, double w, double h)
-    {
-        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        double padX = 24, padTop = 48, padBottom = 18;
-        double availW = Math.Max(60, w - padX * 2);
-        double availH = Math.Max(60, h - padTop - padBottom);
-
-        // Flat-top hex geometry sizing
-        double hexR = Math.Min(availW / (conq.Cols * 1.5 + 0.5), availH / ((conq.Rows + 0.5) * Math.Sqrt(3)));
-        double hexH = hexR * Math.Sqrt(3);
-        double boardW = (conq.Cols * 1.5 + 0.5) * hexR;
-        double boardH = (conq.Rows + 0.5) * hexH;
-        double startX = (w - boardW) / 2 + hexR;
-        double startY = padTop + (availH - boardH) / 2 + hexH * 0.5;
-
-        // Ocean backdrop
-        dc.DrawRoundedRectangle(new LinearGradientBrush(Color.FromRgb(12, 34, 56), Color.FromRgb(6, 18, 34), 90),
-            BorderPen, new Rect(8, 8, w - 16, h - 16), 10, 10);
-
-        for (int r = 0; r < conq.Rows; r++)
-        {
-            for (int c = 0; c < conq.Cols; c++)
-            {
-                var tile = conq.Grid[c, r];
-                double cx = startX + c * hexR * 1.5;
-                double cy = startY + r * hexH + (c % 2 == 1 ? hexH * 0.5 : 0);
-                double elev = tile.Terrain switch
-                {
-                    HexTerrain.Mountain => 7.0,
-                    HexTerrain.Grass => 3.5,
-                    HexTerrain.Sand => 2.0,
-                    _ => 0.0
-                };
-
-                // 2.5D vertical cliff extrusion
-                if (elev > 0)
-                {
-                    var cliffGeo = BuildHexGeometry(cx, cy, hexR * 0.96);
-                    dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(58, 52, 46)), null, cliffGeo);
-                }
-
-                double topY = cy - elev;
-                var topGeo = BuildHexGeometry(cx, topY, hexR * 0.96);
-
-                Color baseCol = tile.Terrain switch
-                {
-                    HexTerrain.Water => Color.FromRgb(26, 78, 118),
-                    HexTerrain.Sand => Color.FromRgb(194, 168, 120),
-                    HexTerrain.Grass => Color.FromRgb(74, 148, 68),
-                    HexTerrain.Mountain => Color.FromRgb(145, 152, 160),
-                    _ => Colors.Gray
-                };
-
-                if (tile.Owner == FactionOwner.Blue)
-                {
-                    baseCol = Color.FromRgb(
-                        (byte)(baseCol.R * 0.35 + 35),
-                        (byte)(baseCol.G * 0.45 + 115),
-                        (byte)(baseCol.B * 0.35 + 165));
-                }
-                else if (tile.Owner == FactionOwner.Red)
-                {
-                    baseCol = Color.FromRgb(
-                        (byte)(baseCol.R * 0.35 + 165),
-                        (byte)(baseCol.G * 0.35 + 42),
-                        (byte)(baseCol.B * 0.35 + 32));
-                }
-
-                Pen hexBorder = tile.Owner switch
-                {
-                    FactionOwner.Blue => new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 1.7),
-                    FactionOwner.Red => new Pen(new SolidColorBrush(Color.FromRgb(248, 113, 113)), 1.7),
-                    _ => new Pen(new SolidColorBrush(Color.FromArgb(90, 15, 23, 42)), 0.9)
-                };
-
-                dc.DrawGeometry(new SolidColorBrush(baseCol), hexBorder, topGeo);
-
-                // Buildings on tile
-                if (tile.Building == HexBuilding.Capital)
-                {
-                    var capBrush = tile.Owner == FactionOwner.Blue ? CyanGlow : CoralBrush;
-                    dc.DrawRoundedRectangle(capBrush, new Pen(Brushes.White, 1.3),
-                        new Rect(cx - hexR * 0.32, topY - hexR * 0.32, hexR * 0.64, hexR * 0.64), 3, 3);
-                    dc.DrawEllipse(Brushes.White, null, new Point(cx, topY), hexR * 0.14, hexR * 0.14);
-                }
-                else if (tile.Building == HexBuilding.Mine)
-                {
-                    dc.DrawEllipse(AmberBrush, new Pen(Brushes.Black, 1.0), new Point(cx, topY), hexR * 0.24, hexR * 0.24);
-                }
-                else if (tile.Building == HexBuilding.Fortress)
-                {
-                    dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(51, 65, 85)), new Pen(Brushes.White, 1.0),
-                        new Rect(cx - hexR * 0.24, topY - hexR * 0.24, hexR * 0.48, hexR * 0.48));
-                }
-            }
-        }
-
-        // Top Strategy HUD
-        var hudBg = new SolidColorBrush(Color.FromArgb(215, 10, 16, 28));
-        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(14, 12, w - 28, 28), 6, 6);
-        double bluePct = conq.ClaimableTiles > 0 ? conq.BlueTiles * 100.0 / conq.ClaimableTiles : 0;
-        double redPct = conq.ClaimableTiles > 0 ? conq.RedTiles * 100.0 / conq.ClaimableTiles : 0;
-        string hud = $"GOLD {conq.BlueGold} (+{conq.BlueIncome})   |   BLUE (103KNN) {conq.BlueTiles}/{conq.ClaimableTiles} ({bluePct:F0}%)   |   RED {conq.RedTiles} ({redPct:F0}%)   |   TURN {conq.StepCount}";
-        var ft = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11, Brushes.White, dpi);
-        dc.DrawText(ft, new Point(26, 19));
-
-        // Bottom-left Mini-Map
-        double mmW = 78, mmH = 58;
-        double mx0 = 16, my0 = h - mmH - 16;
-        dc.DrawRectangle(hudBg, BorderPen, new Rect(mx0, my0, mmW, mmH));
-        double cellW = (mmW - 6) / conq.Cols;
-        double cellH = (mmH - 6) / conq.Rows;
-        for (int c = 0; c < conq.Cols; c++)
-        {
-            for (int r = 0; r < conq.Rows; r++)
-            {
-                var t = conq.Grid[c, r];
-                Brush b = t.Owner switch
-                {
-                    FactionOwner.Blue => CyanGlow,
-                    FactionOwner.Red => CoralBrush,
-                    _ => t.Terrain == HexTerrain.Water ? new SolidColorBrush(Color.FromRgb(20, 50, 80)) : WallBrush
-                };
-                dc.DrawRectangle(b, null, new Rect(mx0 + 3 + c * cellW, my0 + 3 + r * cellH, cellW - 0.5, cellH - 0.5));
-            }
-        }
-    }
-
-    private static StreamGeometry BuildHexGeometry(double cx, double cy, double r)
-    {
-        var geo = new StreamGeometry();
-        using (var ctx = geo.Open())
-        {
-            for (int i = 0; i < 6; i++)
-            {
-                double ang = Math.PI / 3.0 * i;
-                var pt = new Point(cx + r * Math.Cos(ang), cy + r * Math.Sin(ang));
-                if (i == 0) ctx.BeginFigure(pt, true, true);
-                else ctx.LineTo(pt, true, true);
-            }
-        }
-        geo.Freeze();
-        return geo;
-    }
-
-    private void RenderTower(DrawingContext dc, TowerEnvironment td, double w, double h)
+    private void RenderDodge(DrawingContext dc, DodgeEnvironment dodge, double w, double h)
     {
         double size = Math.Min(w, h) - 20;
         double offX = (w - size) / 2;
         double offY = (h - size) / 2;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        double pulse = 0.5 + 0.5 * Math.Sin(Environment.TickCount64 * 0.005);
+        double pulse = 0.5 + 0.5 * Math.Sin(Environment.TickCount64 * 0.008);
 
-        // 1. Twilight cosmic island terrain with violet nebula glow
-        var bgBrush = new RadialGradientBrush
-        {
-            GradientStops = new GradientStopCollection
-            {
-                new(Color.FromRgb(28, 36, 72), 0.0),
-                new(Color.FromRgb(18, 20, 52), 0.65),
-                new(Color.FromRgb(10, 6, 26), 1.0)
-            }
-        };
-        dc.DrawRoundedRectangle(bgBrush, new Pen(new SolidColorBrush(Color.FromRgb(109, 40, 217)), 1.8),
-            new Rect(offX, offY, size, size), 12, 12);
+        var arenaRect = new Rect(offX, offY, size, size);
+        dc.DrawRoundedRectangle(new RadialGradientBrush(Color.FromRgb(16, 25, 45), Color.FromRgb(7, 11, 22)),
+            BorderPen, arenaRect, 12, 12);
+        dc.PushClip(new RectangleGeometry(arenaRect, 12, 12));
 
-        // Ambient cosmic rocks / floating island accents
-        var islandBrush = new SolidColorBrush(Color.FromArgb(80, 49, 46, 129));
-        for (int i = 0; i < 10; i++)
+        // Subtle tactical grid
+        var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(24, 148, 163, 184)), 1.0);
+        for (int i = 1; i < 10; i++)
         {
-            double ix = offX + ((i * 83 + 17) % 90 + 5) / 100.0 * size;
-            double iy = offY + ((i * 61 + 13) % 88 + 6) / 100.0 * size;
-            dc.DrawEllipse(islandBrush, null, new Point(ix, iy), 14 + (i % 3) * 6, 9 + (i % 2) * 5);
+            double p = i / 10.0 * size;
+            dc.DrawLine(gridPen, new Point(offX + p, offY), new Point(offX + p, offY + size));
+            dc.DrawLine(gridPen, new Point(offX, offY + p), new Point(offX + size, offY + p));
         }
 
-        // 2. Multi-lane stone roads with glowing rune edges
-        var laneOuterPen = new Pen(new SolidColorBrush(Color.FromArgb(140, 124, 58, 237)), 28) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        var laneMidPen = new Pen(new SolidColorBrush(Color.FromRgb(84, 102, 148)), 20) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        var laneInnerPen = new Pen(new SolidColorBrush(Color.FromArgb(80, 191, 219, 254)), 10) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        // Energy Orb
+        double ox = offX + dodge.OrbX * size;
+        double oy = offY + dodge.OrbY * size;
+        double orbR = Math.Max(8, size * 0.018);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(45 + pulse * 40), 52, 211, 153)),
+            null, new Point(ox, oy), orbR * 2.1, orbR * 2.1);
+        dc.DrawEllipse(EmeraldBrush, new Pen(Brushes.White, 1.4), new Point(ox, oy), orbR, orbR);
 
-        foreach (var lane in td.Lanes)
+        // Player motion trail
+        for (int i = 1; i < dodge.Trail.Count; i++)
         {
-            if (lane.Count < 2) continue;
-            var pathGeo = new StreamGeometry();
-            using (var ctx = pathGeo.Open())
-            {
-                ctx.BeginFigure(new Point(offX + lane[0].X * size, offY + lane[0].Y * size), false, false);
-                for (int i = 1; i < lane.Count; i++)
-                    ctx.LineTo(new Point(offX + lane[i].X * size, offY + lane[i].Y * size), true, true);
-            }
-            pathGeo.Freeze();
-
-            dc.DrawGeometry(null, laneOuterPen, pathGeo);
-            dc.DrawGeometry(null, laneMidPen, pathGeo);
-            dc.DrawGeometry(null, laneInnerPen, pathGeo);
-
-            // Spawn portal at each lane entry
-            var sp = lane[0];
-            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(145, 220, 38, 38)), new Pen(CoralBrush, 2),
-                new Point(offX + sp.X * size, offY + sp.Y * size), 12, 12);
+            double alpha = (double)i / dodge.Trail.Count;
+            var p1 = new Point(offX + dodge.Trail[i - 1].X * size, offY + dodge.Trail[i - 1].Y * size);
+            var p2 = new Point(offX + dodge.Trail[i].X * size, offY + dodge.Trail[i].Y * size);
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb((byte)(alpha * 140), 34, 211, 238)), 2.5), p1, p2);
         }
 
-        // 3-Turret Citadel Castle at convergence end
-        if (td.Lanes.Count > 0 && td.Lanes[0].Count > 0)
+        // Incoming plasma bolts + velocity tails
+        foreach (var b in dodge.Bolts)
         {
-            var end = td.Lanes[0][^1];
-            double cx = offX + end.X * size;
-            double cy = offY + end.Y * size;
-            var castleBrush = new SolidColorBrush(Color.FromRgb(30, 64, 175));
-            dc.DrawRoundedRectangle(castleBrush, new Pen(Brushes.White, 1.5), new Rect(cx - 16, cy - 12, 32, 24), 4, 4);
-            dc.DrawRectangle(CyanGlow, new Pen(Brushes.White, 1), new Rect(cx - 14, cy - 18, 8, 10));
-            dc.DrawRectangle(CyanGlow, new Pen(Brushes.White, 1), new Rect(cx + 6, cy - 18, 8, 10));
-            dc.DrawRectangle(AmberBrush, new Pen(Brushes.White, 1), new Rect(cx - 5, cy - 22, 10, 14));
+            double bx = offX + b.X * size;
+            double by = offY + b.Y * size;
+            double br = Math.Max(5.5, b.Radius * size);
+            double tailX = bx - b.Vx * size * 2.4;
+            double tailY = by - b.Vy * size * 2.4;
+
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(140, 248, 113, 113)), 2.2),
+                new Point(tailX, tailY), new Point(bx, by));
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(65, 248, 113, 113)), null, new Point(bx, by), br * 1.7, br * 1.7);
+            dc.DrawEllipse(CoralBrush, new Pen(Brushes.White, 1.0), new Point(bx, by), br, br);
         }
 
-        // 3. Build Slots & 5 Detailed Tower Types (with L1-L5 mastery glow)
-        var teslaBrush = new SolidColorBrush(Color.FromRgb(192, 132, 252));
-        var sniperBrush = new SolidColorBrush(Color.FromRgb(244, 63, 94));
-        foreach (var s in td.Slots)
-        {
-            double sx = offX + s.X * size;
-            double sy = offY + s.Y * size;
+        // Player cyber-ship
+        double px = offX + dodge.PlayerX * size;
+        double py = offY + dodge.PlayerY * size;
+        double pr = Math.Max(9, DodgeEnvironment.PlayerRadius * size);
+        Brush shipBrush = dodge.HitByBolt ? CoralBrush : CyanGlow;
+        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(50, 34, 211, 238)), null, new Point(px, py), pr * 1.7, pr * 1.7);
+        dc.DrawEllipse(shipBrush, new Pen(Brushes.White, 1.8), new Point(px, py), pr, pr);
 
-            if (s.Kind == TowerKind.None)
-            {
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(90, 15, 23, 42)),
-                    new Pen(new SolidColorBrush(Color.FromArgb(160, 148, 163, 184)), 1.4) { DashStyle = DashStyles.Dash },
-                    new Point(sx, sy), 12, 12);
-                continue;
-            }
+        // Top HUD
+        var hudBg = new SolidColorBrush(Color.FromArgb(210, 10, 16, 28));
+        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(offX + 10, offY + 8, size - 20, 30), 7, 7);
+        string hud = $"⚡ ORBS: {dodge.OrbsCollected} (Best: {dodge.BestOrbs})   |   BOLTS: {dodge.Bolts.Count}   |   STEP: {dodge.StepCount}/{DodgeEnvironment.MaxSteps}   |   {dodge.LastOutcomeSummary}";
+        var ft = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.2, Brushes.White, dpi);
+        dc.DrawText(ft, new Point(offX + (size - ft.Width) / 2, offY + 16));
 
-            if (s.Level >= 4)
-            {
-                // Master-tier golden halo for L4/L5 towers
-                dc.DrawEllipse(null, new Pen(AmberBrush, 1.5), new Point(sx, sy), 17, 17);
-            }
-
-            if (s.Kind == TowerKind.Arcane)
-            {
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(45, 52, 211, 153)), null, new Point(sx, sy), 17, 17);
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(20, 48, 42)), new Pen(EmeraldBrush, 1.8),
-                    new Rect(sx - 10, sy - 10, 20, 20), 6, 6);
-                dc.DrawEllipse(EmeraldBrush, new Pen(Brushes.White, 1.2), new Point(sx, sy - 2 - pulse * 2), 4.5 + s.Level * 0.6, 4.5 + s.Level * 0.6);
-            }
-            else if (s.Kind == TowerKind.Cannon)
-            {
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(45, 251, 191, 36)), null, new Point(sx, sy), 17, 17);
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(64, 38, 18)), new Pen(AmberBrush, 1.8),
-                    new Rect(sx - 11, sy - 11, 22, 22), 5, 5);
-                dc.PushTransform(new RotateTransform(s.AimAngle * 180.0 / Math.PI, sx, sy));
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(30, 41, 59)), new Pen(AmberBrush, 1.2),
-                    new Rect(sx, sy - 3.2, 14, 6.4), 2, 2);
-                dc.Pop();
-                dc.DrawEllipse(AmberBrush, new Pen(Brushes.Black, 1), new Point(sx, sy), 5.5, 5.5);
-            }
-            else if (s.Kind == TowerKind.Tesla)
-            {
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(50, 192, 132, 252)), null, new Point(sx, sy), 17, 17);
-                dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(46, 16, 101)), new Pen(teslaBrush, 1.8), new Point(sx, sy), 11, 11);
-                dc.DrawEllipse(Brushes.White, new Pen(teslaBrush, 1.5), new Point(sx, sy), 4.5, 4.5);
-            }
-            else if (s.Kind == TowerKind.Sniper)
-            {
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(60, 16, 32)), new Pen(sniperBrush, 1.8),
-                    new Rect(sx - 10, sy - 10, 20, 20), 4, 4);
-                dc.PushTransform(new RotateTransform(s.AimAngle * 180.0 / Math.PI, sx, sy));
-                dc.DrawLine(new Pen(sniperBrush, 2.5), new Point(sx, sy), new Point(sx + 16, sy));
-                dc.Pop();
-                dc.DrawEllipse(sniperBrush, null, new Point(sx, sy), 4.5, 4.5);
-            }
-            else
-            {
-                double slowR = 19 + pulse * 4;
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(30, 34, 211, 238)), new Pen(new SolidColorBrush(Color.FromArgb(90, 34, 211, 238)), 1.0),
-                    new Point(sx, sy), slowR, slowR);
-                dc.PushTransform(new RotateTransform(45, sx, sy));
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(14, 58, 92)), new Pen(CyanGlow, 1.8),
-                    new Rect(sx - 8.5, sy - 8.5, 17, 17), 3, 3);
-                dc.Pop();
-                dc.DrawEllipse(Brushes.White, null, new Point(sx, sy), 3.2, 3.2);
-            }
-
-            // L1-L5 star pips
-            for (int l = 0; l < s.Level; l++)
-                dc.DrawEllipse(s.Level >= 4 ? CyanGlow : AmberBrush, null,
-                    new Point(sx - (s.Level - 1) * 2.5 + l * 5, sy + 13), 1.9, 1.9);
-        }
-
-        // 4. Projectiles & Explosions (including Tesla Chain Lightning & Sniper Laser)
-        foreach (var p in td.Projectiles)
-        {
-            var p1 = new Point(offX + p.X1 * size, offY + p.Y1 * size);
-            var p2 = new Point(offX + p.X2 * size, offY + p.Y2 * size);
-            var pCol = p.Kind switch
-            {
-                TowerKind.Arcane => EmeraldBrush,
-                TowerKind.Cannon => AmberBrush,
-                TowerKind.Tesla => teslaBrush,
-                TowerKind.Sniper => sniperBrush,
-                _ => CyanGlow
-            };
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(100, 255, 255, 255)), p.Kind == TowerKind.Sniper ? 3.5 : 4.5), p1, p2);
-            dc.DrawLine(new Pen(pCol, p.Kind == TowerKind.Tesla ? 2.8 : 2.0), p1, p2);
-            if (p.Kind == TowerKind.Cannon)
-            {
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(130, 251, 146, 60)), null, p2, 18, 18);
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(160, 254, 240, 138)), null, p2, 9, 9);
-            }
-        }
-
-        // 5. Distinct Enemy Archetypes (Swarm, Golem, Boss)
-        var bossBrush = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-        var golemBrush = new SolidColorBrush(Color.FromRgb(185, 28, 28));
-        foreach (var e in td.Enemies)
-        {
-            double ex = offX + e.X * size;
-            double ey = offY + e.Y * size;
-            if (e.SlowTimer > 0)
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(80, 34, 211, 238)), null, new Point(ex, ey), 13, 13);
-
-            double r = e.Kind switch
-            {
-                TowerEnemyKind.Boss => 13,
-                TowerEnemyKind.Golem => 9.5,
-                _ => 6.2
-            };
-            var eBrush = e.Kind switch
-            {
-                TowerEnemyKind.Boss => bossBrush,
-                TowerEnemyKind.Golem => golemBrush,
-                _ => CoralBrush
-            };
-
-            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(120, 0, 0, 0)), null, new Point(ex + 2, ey + 3), r, r * 0.8);
-            dc.DrawEllipse(eBrush, new Pen(e.Kind == TowerEnemyKind.Boss ? Brushes.White : Brushes.Black, 1.3), new Point(ex, ey), r, r);
-            dc.DrawEllipse(Brushes.Yellow, null, new Point(ex + r * 0.3, ey - 1.5), 1.4, 1.4);
-
-            double hpRatio = Math.Clamp(e.Hp / e.MaxHp, 0.0, 1.0);
-            double barW = r * 2.4;
-            dc.DrawRectangle(Brushes.Black, null, new Rect(ex - barW / 2, ey - r - 6, barW, 3.2));
-            dc.DrawRectangle(EmeraldBrush, null, new Rect(ex - barW / 2, ey - r - 6, barW * hpRatio, 3.2));
-        }
-
-        // 6. Floating Damage & Gold Popups
-        foreach (var pop in td.Popups)
-        {
-            var ftPop = new FormattedText(pop.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                HudFont, pop.IsGold ? 11 : 10, pop.IsGold ? AmberBrush : Brushes.White, dpi);
-            dc.DrawText(ftPop, new Point(offX + pop.X * size - ftPop.Width / 2, offY + pop.Y * size));
-        }
-
-        // 7. Top-left Fantasy HUD
-        var hudBg = new SolidColorBrush(Color.FromArgb(215, 10, 14, 28));
-        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(offX + 10, offY + 10, size - 20, 30), 6, 6);
-        string hud = $"♥ {td.Lives}/10   |   🪙 {td.Gold}   |   WAVE {td.Wave}   |   KILLS {td.Kills}   |   BEST WAVE {td.BestWave}";
-        var ft = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11, Brushes.White, dpi);
-        dc.DrawText(ft, new Point(offX + 22, offY + 18));
+        dc.Pop();
     }
 
-    private void RenderArena(DrawingContext dc, ArenaEnvironment arena, double w, double h)
+    private void RenderDrone(DrawingContext dc, DroneEnvironment drone, double w, double h)
     {
         double size = Math.Min(w, h) - 20;
         double offX = (w - size) / 2;
         double offY = (h - size) / 2;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        double pulse = 0.5 + 0.5 * Math.Sin(Environment.TickCount64 * 0.006);
+        double pulse = 0.5 + 0.5 * Math.Sin(Environment.TickCount64 * 0.01);
 
-        // 1. Circular Cyber-Colosseum Arena
-        var bgBrush = new RadialGradientBrush(Color.FromRgb(22, 34, 58), Color.FromRgb(8, 12, 24));
-        dc.DrawRoundedRectangle(bgBrush, BorderPen, new Rect(offX, offY, size, size), 12, 12);
+        var arenaRect = new Rect(offX, offY, size, size);
+        dc.DrawRoundedRectangle(new LinearGradientBrush(Color.FromRgb(7, 11, 24), Color.FromRgb(15, 23, 42), 90),
+            BorderPen, arenaRect, 12, 12);
+        dc.PushClip(new RectangleGeometry(arenaRect, 12, 12));
 
-        double cx = offX + size * 0.5;
-        double cy = offY + size * 0.5;
-        double arenaR = size * 0.44;
-        var floorBrush = new RadialGradientBrush(Color.FromRgb(42, 32, 28), Color.FromRgb(24, 18, 22));
-        dc.DrawEllipse(floorBrush, new Pen(AmberBrush, 2.2), new Point(cx, cy), arenaR, arenaR);
-        dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromArgb(60, 56, 189, 248)), 1.4), new Point(cx, cy), arenaR * 0.55, arenaR * 0.55);
-
-        // 2. Flying Projectiles
-        foreach (var p in arena.Projectiles)
+        var linePen = new Pen(new SolidColorBrush(Color.FromArgb(26, 56, 189, 248)), 1.0);
+        for (int i = 0; i < 8; i++)
         {
-            double px = offX + p.X * size;
-            double py = offY + p.Y * size;
-            var pCol = p.FromPlayer ? CyanGlow : CoralBrush;
-            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(90, p.FromPlayer ? (byte)34 : (byte)248, p.FromPlayer ? (byte)211 : (byte)113, p.FromPlayer ? (byte)238 : (byte)113)),
-                null, new Point(px, py), 9, 9);
-            dc.DrawEllipse(pCol, new Pen(Brushes.White, 1.0), new Point(px, py), 4.5, 4.5);
+            double ly = offY + (i + 1) / 9.0 * size;
+            dc.DrawLine(linePen, new Point(offX, ly), new Point(offX + size, ly));
         }
 
-        // 3. Draw Moving Champions (103KNN Player vs Rival)
-        DrawColosseumChampion(dc, arena.PlayerCreature, offX + arena.PlayerCreature.X * size, offY + arena.PlayerCreature.Y * size, isPlayer: true, pulse, dpi);
-        DrawColosseumChampion(dc, arena.EnemyCreature, offX + arena.EnemyCreature.X * size, offY + arena.EnemyCreature.Y * size, isPlayer: false, pulse, dpi);
-
-        // 4. Nova Shockwaves & Floating Damage / Level-Up Text
-        foreach (var fx in arena.Effects)
+        double gateW = 0.045 * size;
+        foreach (var g in drone.Gates)
         {
-            double fxX = offX + fx.X * size;
-            double fxY = offY + fx.Y * size;
-            if (fx.IsNova)
+            double gx = offX + g.X * size;
+            double gapTop = offY + (g.GapCenterY - g.GapHalfHeight) * size;
+            double gapBot = offY + (g.GapCenterY + g.GapHalfHeight) * size;
+
+            var laserGlow = new SolidColorBrush(Color.FromArgb(65, 248, 113, 113));
+            var pylonBrush = new LinearGradientBrush(Color.FromRgb(51, 65, 85), Color.FromRgb(15, 23, 42), 0);
+
+            if (gapTop > offY)
             {
-                double r = (12 - fx.Ttl) * size * 0.025;
-                dc.DrawEllipse(null, new Pen(CyanGlow, 3.0), new Point(fxX, fxY), r, r);
+                dc.DrawRectangle(laserGlow, null, new Rect(gx - gateW * 0.65, offY, gateW * 1.3, gapTop - offY));
+                dc.DrawRoundedRectangle(pylonBrush, new Pen(CoralBrush, 1.4),
+                    new Rect(gx - gateW * 0.5, offY, gateW, gapTop - offY), 3, 3);
+                dc.DrawEllipse(g.Passed ? EmeraldBrush : CoralBrush, null, new Point(gx, gapTop), 4.5, 4.5);
             }
-            var ftFx = new FormattedText(fx.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                HudFont, 11.5, fx.IsHeal ? EmeraldBrush : AmberBrush, dpi);
-            dc.DrawText(ftFx, new Point(fxX - ftFx.Width / 2, fxY));
+
+            if (gapBot < offY + size)
+            {
+                dc.DrawRectangle(laserGlow, null, new Rect(gx - gateW * 0.65, gapBot, gateW * 1.3, offY + size - gapBot));
+                dc.DrawRoundedRectangle(pylonBrush, new Pen(CoralBrush, 1.4),
+                    new Rect(gx - gateW * 0.5, gapBot, gateW, offY + size - gapBot), 3, 3);
+                dc.DrawEllipse(g.Passed ? EmeraldBrush : CoralBrush, null, new Point(gx, gapBot), 4.5, 4.5);
+            }
         }
 
-        // 5. Top Tournament HUD
-        var hudBg = new SolidColorBrush(Color.FromArgb(215, 10, 16, 28));
-        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(offX + 10, offY + 8, size - 20, 48), 7, 7);
-        string tourneyTxt = $"🏆 TORNEO #{arena.TournamentNumber} ({arena.MatchRound}/4)   |   VICTORIAS: {arena.BattlesWon}   |   {arena.LastTurnSummary}";
-        var ftTop = new FormattedText(tourneyTxt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, AmberBrush, dpi);
-        dc.DrawText(ftTop, new Point(cx - ftTop.Width / 2, offY + 12));
-
-        DrawCreatureHud(dc, arena.PlayerCreature, offX + 20, offY + 28, 145, isLeft: true, dpi);
-        DrawCreatureHud(dc, arena.EnemyCreature, offX + size - 165, offY + 28, 145, isLeft: false, dpi);
-
-        // 6. Bottom RPG Skill Bar & Level/XP Legend
-        var barRect = new Rect(offX + 10, offY + size - 46, size - 20, 38);
-        dc.DrawRoundedRectangle(hudBg, BorderPen, barRect, 7, 7);
-        string skillsTxt = $"Q: Disparo (Nv.{arena.PlayerCreature.SkillLevels[0]})   |   W: Nova (Nv.{arena.PlayerCreature.SkillLevels[1]})   |   E: Escudo (Nv.{arena.PlayerCreature.SkillLevels[2]})   |   R: Curar (Nv.{arena.PlayerCreature.SkillLevels[3]})   |   XP: {arena.PlayerCreature.Xp}/100";
-        var ftSkills = new FormattedText(skillsTxt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.8, Brushes.White, dpi);
-        dc.DrawText(ftSkills, new Point(cx - ftSkills.Width / 2, barRect.Y + 11));
-    }
-
-    private static void DrawColosseumChampion(DrawingContext dc, BattleCreature c, double x, double y, bool isPlayer, double pulse, double dpi)
-    {
-        var mainBrush = isPlayer ? CyanGlow : CoralBrush;
-        double r = 10 + c.EvolutionStage * 2.0;
-
-        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(120, 0, 0, 0)), null, new Point(x + 2, y + 4), r, r * 0.8);
-
-        if (c.ShieldTimer > 0)
-            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(50, 56, 189, 248)), new Pen(CyanGlow, 2.0), new Point(x, y), r + 7, r + 7);
-
-        // Orbiting mastery orbs for Evolution Stage 2 & 3
-        for (int o = 0; o < c.EvolutionStage; o++)
+        for (int i = 1; i < drone.Trail.Count; i++)
         {
-            double ang = Environment.TickCount64 * 0.004 + o * (Math.PI * 2 / c.EvolutionStage);
-            dc.DrawEllipse(AmberBrush, null, new Point(x + Math.Cos(ang) * (r + 5), y + Math.Sin(ang) * (r + 5)), 2.5, 2.5);
+            double alpha = (double)i / drone.Trail.Count;
+            var p1 = new Point(offX + drone.Trail[i - 1].X * size, offY + drone.Trail[i - 1].Y * size);
+            var p2 = new Point(offX + drone.Trail[i].X * size, offY + drone.Trail[i].Y * size);
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb((byte)(alpha * 160), 34, 211, 238)), 2.8), p1, p2);
         }
 
-        dc.PushTransform(new RotateTransform(c.Angle * 180.0 / Math.PI, x, y));
-        dc.DrawEllipse(mainBrush, new Pen(Brushes.White, 1.6), new Point(x, y), r, r);
-        dc.DrawLine(new Pen(Brushes.White, 2.5), new Point(x + r * 0.4, y), new Point(x + r + 7, y));
+        double dx = offX + DroneEnvironment.DroneX * size;
+        double dy = offY + drone.DroneY * size;
+        double dr = Math.Max(11, DroneEnvironment.DroneRadius * size);
+        double pitchDeg = Math.Clamp(drone.VelY * 750.0, -24.0, 24.0);
+
+        dc.PushTransform(new RotateTransform(pitchDeg, dx, dy));
+
+        if (drone.LastAction == 0)
+        {
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(140, 251, 191, 36)), null,
+                new Point(dx - dr * 0.25, dy + dr * 0.95), dr * 0.35, dr * (0.55 + pulse * 0.25));
+        }
+
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(148, 163, 184)), null,
+            new Rect(dx - dr * 0.95, dy - dr * 0.72, dr * 0.75, 3.5), 1.5, 1.5);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(148, 163, 184)), null,
+            new Rect(dx + dr * 0.20, dy - dr * 0.72, dr * 0.75, 3.5), 1.5, 1.5);
+
+        Brush bodyBrush = drone.Crashed ? CoralBrush : CyanGlow;
+        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(55, 34, 211, 238)), null, new Point(dx, dy), dr * 1.55, dr * 1.3);
+        dc.DrawRoundedRectangle(bodyBrush, new Pen(Brushes.White, 1.6),
+            new Rect(dx - dr * 0.85, dy - dr * 0.48, dr * 1.7, dr * 0.96), 5, 5);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(15, 23, 42)), new Pen(Brushes.White, 1.0),
+            new Point(dx + dr * 0.35, dy), dr * 0.28, dr * 0.28);
+
         dc.Pop();
 
-        var lbl = new FormattedText($"Lv.{c.Level}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9, Brushes.White, dpi);
-        dc.DrawText(lbl, new Point(x - lbl.Width / 2, y + r + 3));
+        var hudBg = new SolidColorBrush(Color.FromArgb(210, 10, 16, 28));
+        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(offX + 10, offY + 8, size - 20, 32), 7, 7);
+        string hud = $"🛸 GATES: {drone.GatesCleared} (Best: {drone.BestGates})   |   STEP: {drone.StepCount}   |   {drone.LastOutcomeSummary}";
+        var ft = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.5, Brushes.White, dpi);
+        dc.DrawText(ft, new Point(offX + (size - ft.Width) / 2, offY + 16));
+
+        dc.Pop();
     }
 
-    private static void DrawCreatureHud(DrawingContext dc, BattleCreature c, double x, double y, double barW, bool isLeft, double dpi)
+    private void RenderLander(DrawingContext dc, LanderEnvironment lander, double w, double h)
     {
-        var nameFt = new FormattedText($"{c.Name} (Lv.{c.Level} ★{c.EvolutionStage} {c.Element})",
-            CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.5, Brushes.White, dpi);
-        dc.DrawText(nameFt, new Point(isLeft ? x : x + barW - nameFt.Width, y));
+        double size = Math.Min(w, h) - 20;
+        double offX = (w - size) / 2;
+        double offY = (h - size) / 2;
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        double pulse = 0.5 + 0.5 * Math.Sin(Environment.TickCount64 * 0.008);
 
-        dc.DrawRoundedRectangle(WallBrush, null, new Rect(x, y + 14, barW, 7), 2, 2);
-        dc.DrawRoundedRectangle(c.Hp / c.MaxHp > 0.35 ? EmeraldBrush : CoralBrush, null,
-            new Rect(x, y + 14, barW * Math.Clamp(c.Hp / c.MaxHp, 0, 1), 7), 2, 2);
+        var skyRect = new Rect(offX, offY, size, size);
+        var skyBrush = new LinearGradientBrush(Color.FromRgb(7, 11, 22), Color.FromRgb(17, 25, 44), 90);
+        dc.DrawRoundedRectangle(skyBrush, BorderPen, skyRect, 12, 12);
+        dc.PushClip(new RectangleGeometry(skyRect, 12, 12));
 
-        dc.DrawRoundedRectangle(WallBrush, null, new Rect(x, y + 23, barW, 5), 2, 2);
-        dc.DrawRoundedRectangle(CyanGlow, null,
-            new Rect(x, y + 23, barW * Math.Clamp(c.Energy / c.MaxEnergy, 0, 1), 5), 2, 2);
+        // Deterministic starfield
+        for (int i = 0; i < 42; i++)
+        {
+            double sx = offX + ((i * 197 + 41) % 997) / 997.0 * size;
+            double sy = offY + ((i * 313 + 73) % 701) / 701.0 * (size * 0.72);
+            byte alpha = (byte)(90 + (i * 37) % 140);
+            double r = (i % 5 == 0) ? 1.6 : 1.0;
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(alpha, 226, 232, 240)), null, new Point(sx, sy), r, r);
+        }
+
+        // Lunar terrain polygon
+        var terrainGeo = new StreamGeometry();
+        using (var ctx = terrainGeo.Open())
+        {
+            int count = lander.TerrainHeights.Length;
+            ctx.BeginFigure(new Point(offX, offY + size), true, true);
+            for (int i = 0; i < count; i++)
+            {
+                double tx = offX + ((double)i / (count - 1)) * size;
+                double ty = offY + lander.TerrainHeights[i] * size;
+                ctx.LineTo(new Point(tx, ty), true, false);
+            }
+            ctx.LineTo(new Point(offX + size, offY + size), true, false);
+        }
+        terrainGeo.Freeze();
+        dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(30, 41, 59)), new Pen(new SolidColorBrush(Color.FromRgb(71, 85, 105)), 1.5), terrainGeo);
+
+        // Illuminated Landing Pad
+        double padLeft = offX + (lander.PadX - LanderEnvironment.PadHalfWidth) * size;
+        double padRight = offX + (lander.PadX + LanderEnvironment.PadHalfWidth) * size;
+        double padY = offY + LanderEnvironment.PadY * size;
+        double padW = padRight - padLeft;
+
+        var padGlow = new SolidColorBrush(Color.FromArgb((byte)(35 + pulse * 35), 52, 211, 153));
+        dc.DrawRectangle(padGlow, null, new Rect(padLeft, padY - 14, padW, 14));
+        dc.DrawRoundedRectangle(EmeraldBrush, new Pen(Brushes.White, 1.0), new Rect(padLeft, padY - 4, padW, 5), 2, 2);
+        dc.DrawEllipse(AmberBrush, null, new Point(padLeft + 2, padY - 6), 3.5, 3.5);
+        dc.DrawEllipse(AmberBrush, null, new Point(padRight - 2, padY - 6), 3.5, 3.5);
+
+        // Trajectory trail
+        for (int i = 1; i < lander.Trail.Count; i++)
+        {
+            double alpha = (double)i / lander.Trail.Count;
+            var p1 = new Point(offX + lander.Trail[i - 1].X * size, offY + lander.Trail[i - 1].Y * size);
+            var p2 = new Point(offX + lander.Trail[i].X * size, offY + lander.Trail[i].Y * size);
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb((byte)(alpha * 150), 34, 211, 238)), 2.0), p1, p2);
+        }
+
+        // Lander spacecraft
+        double lx = offX + lander.X * size;
+        double ly = offY + lander.Y * size;
+        double shipR = Math.Max(11, size * 0.024);
+
+        dc.PushTransform(new RotateTransform(lander.Angle * 180.0 / Math.PI, lx, ly));
+
+        // Main thruster flame
+        if (lander.MainThrustActive)
+        {
+            double flameLen = shipR * (1.35 + pulse * 0.65);
+            var flameGeo = new StreamGeometry();
+            using (var fctx = flameGeo.Open())
+            {
+                fctx.BeginFigure(new Point(lx - shipR * 0.36, ly + shipR * 0.72), true, true);
+                fctx.LineTo(new Point(lx, ly + shipR * 0.72 + flameLen), true, false);
+                fctx.LineTo(new Point(lx + shipR * 0.36, ly + shipR * 0.72), true, false);
+            }
+            flameGeo.Freeze();
+            dc.DrawGeometry(AmberBrush, new Pen(new SolidColorBrush(Color.FromRgb(249, 115, 22)), 1.2), flameGeo);
+        }
+
+        // RCS side thrusters
+        if (lander.LeftRcsActive)
+            dc.DrawEllipse(CyanGlow, null, new Point(lx - shipR * 0.95, ly - shipR * 0.25), 4.5, 2.5);
+        if (lander.RightRcsActive)
+            dc.DrawEllipse(CyanGlow, null, new Point(lx + shipR * 0.95, ly - shipR * 0.25), 4.5, 2.5);
+
+        // Landing legs
+        var legPen = new Pen(new SolidColorBrush(Color.FromRgb(148, 163, 184)), 2.0);
+        dc.DrawLine(legPen, new Point(lx - shipR * 0.55, ly + shipR * 0.45), new Point(lx - shipR * 0.95, ly + shipR * 1.0));
+        dc.DrawLine(legPen, new Point(lx + shipR * 0.55, ly + shipR * 0.45), new Point(lx + shipR * 0.95, ly + shipR * 1.0));
+
+        // Capsule body & cockpit
+        Brush bodyBrush = lander.Crashed ? CoralBrush : (lander.Landed ? EmeraldBrush : CyanGlow);
+        dc.DrawRoundedRectangle(bodyBrush, new Pen(Brushes.White, 1.5),
+            new Rect(lx - shipR * 0.58, ly - shipR * 0.72, shipR * 1.16, shipR * 1.32), 4, 4);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(15, 23, 42)), new Pen(Brushes.White, 1.0),
+            new Point(lx, ly - shipR * 0.22), shipR * 0.30, shipR * 0.26);
+
+        dc.Pop();
+
+        // Top Telemetry HUD
+        var hudBg = new SolidColorBrush(Color.FromArgb(210, 10, 16, 28));
+        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(offX + 10, offY + 8, size - 20, 44), 7, 7);
+
+        double vyAbs = Math.Abs(lander.Vy);
+        double vxAbs = Math.Abs(lander.Vx);
+        double angDeg = lander.Angle * 180.0 / Math.PI;
+        Brush speedBrush = (vyAbs <= LanderEnvironment.MaxSafeVy && vxAbs <= LanderEnvironment.MaxSafeVx) ? EmeraldBrush : AmberBrush;
+
+        string telemetry = $"🚀 LANDINGS: {lander.LandingsCount}/{lander.AttemptsCount}   |   Vy: {lander.Vy:+0.00;-0.00}   Vx: {lander.Vx:+0.00;-0.00}   |   Angle: {angDeg:+0.0;-0.0}°   |   {lander.LastOutcomeSummary}";
+        var ftHud = new FormattedText(telemetry, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, speedBrush, dpi);
+        dc.DrawText(ftHud, new Point(offX + (size - ftHud.Width) / 2, offY + 13));
+
+        // Fuel bar inside HUD
+        double fuelW = Math.Min(180, size * 0.28);
+        double fuelX = offX + (size - fuelW) / 2;
+        dc.DrawRoundedRectangle(WallBrush, null, new Rect(fuelX, offY + 34, fuelW, 7), 3, 3);
+        dc.DrawRoundedRectangle(lander.Fuel > 0.25f ? CyanGlow : CoralBrush, null,
+            new Rect(fuelX, offY + 34, fuelW * Math.Clamp(lander.Fuel, 0, 1), 7), 3, 3);
+
+        var ftFuel = new FormattedText($"FUEL {lander.Fuel * 100:F0}%", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 8.5, Brushes.White, dpi);
+        dc.DrawText(ftFuel, new Point(fuelX - ftFuel.Width - 8, offY + 32));
+
+        dc.Pop();
     }
 
     private void RenderBattleRoyale(DrawingContext dc, BattleRoyaleEnvironment br, double w, double h)
     {
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
-        // Split view: Left = Arena (62%), Right = 30-Brain Laboratory Grid (38%)
-        double labW = Math.Max(220, w * 0.38);
+        // Split view: Left = Arena (~75%), Right = Compact Global Top 20 Panel (~25%)
+        double labW = Math.Clamp(w * 0.25, 225, 290);
         double arenaAreaW = w - labW - 14;
         double size = Math.Min(arenaAreaW - 12, h - 48);
         double offX = (arenaAreaW - size) / 2;
         double offY = 40 + ((h - 46) - size) / 2;
 
         // Top HUD bar
-        var hudBg = new SolidColorBrush(Color.FromArgb(215, 10, 16, 28));
-        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(8, 8, w - 16, 26), 6, 6);
-        string hud = $"🤖 MATCH #{br.MatchNumber}   |   ALIVE: {br.AliveCount}/30   |   LOOT: {br.Loots.Count}   |   ZONE: {br.ZoneRadius * 100:F0}%   |   WINNER: {br.LastWinner}";
-        var hudFt = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.5, Brushes.White, dpi);
+        dc.DrawRoundedRectangle(RoyaleHudBg, BorderPen, new Rect(8, 8, w - 16, 26), 6, 6);
+        string modeTag = br.AllBotsUseNeuralNet ? "30× 103KNN" : "1× 103KNN (R01) vs 29 Rivals";
+        string hud = $"🤖 MATCH #{br.MatchNumber} [{modeTag}]  |  ALIVE: {br.AliveCount}/30  |  ZONE: {br.ZoneRadius * 100:F0}%  |  WINNER: {br.LastWinner}";
+        var hudFt = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.2, Brushes.White, dpi);
         dc.DrawText(hudFt, new Point(18, 14));
 
-        // 1. Arena Floor + Shrinking Storm Ring
+        // 1. Arena Floor + Tactical Grid + Shrinking Storm Ring
         var arenaRect = new Rect(offX, offY, size, size);
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(48, 14, 18)), BorderPen, arenaRect, 10, 10);
+        dc.DrawRoundedRectangle(RoyaleStormFloor, BorderPen, arenaRect, 10, 10);
 
         double cx = offX + size * 0.5;
         double cy = offY + size * 0.5;
         double zr = br.ZoneRadius * size;
-        dc.PushClip(new RectangleGeometry(arenaRect, 10, 10));
-        dc.DrawEllipse(new RadialGradientBrush(Color.FromRgb(18, 30, 52), Color.FromRgb(10, 18, 34)),
-            new Pen(CyanGlow, 2.0), new Point(cx, cy), zr, zr);
+        dc.PushClip(new RectangleGeometry(arenaRect));
 
-        // 2. Loot Pickups
+        // Subtle tactical grid across arena
+        const int gridDivs = 10;
+        for (int g = 1; g < gridDivs; g++)
+        {
+            double gx = offX + size * g / gridDivs;
+            double gy = offY + size * g / gridDivs;
+            dc.DrawLine(GridPen, new Point(gx, offY), new Point(gx, offY + size));
+            dc.DrawLine(GridPen, new Point(offX, gy), new Point(offX + size, gy));
+        }
+
+        dc.DrawEllipse(RoyaleZoneFill, RoyaleZonePen, new Point(cx, cy), zr, zr);
+        if (zr > 30)
+        {
+            dc.DrawEllipse(null, RoyaleRadarRingPen, new Point(cx, cy), zr * 0.55, zr * 0.55);
+            dc.DrawLine(RoyaleRadarRingPen, new Point(cx - 10, cy), new Point(cx + 10, cy));
+            dc.DrawLine(RoyaleRadarRingPen, new Point(cx, cy - 10), new Point(cx, cy + 10));
+        }
+
+        // 2. Loot Pickups (distinct tactical icons)
         foreach (var l in br.Loots)
         {
             double lx = offX + l.X * size;
             double ly = offY + l.Y * size;
-            var lBrush = l.Kind switch
+            switch (l.Kind)
             {
-                RoyaleLootKind.Weapon => AmberBrush,
-                RoyaleLootKind.Shield => CyanGlow,
-                _ => EmeraldBrush
-            };
-            dc.DrawEllipse(lBrush, new Pen(Brushes.White, 0.8), new Point(lx, ly), 3.6, 3.6);
+                case RoyaleLootKind.Weapon:
+                    dc.DrawEllipse(AmberBrush, RoyaleLootPen, new Point(lx, ly), 4.2, 4.2);
+                    dc.DrawEllipse(Brushes.White, null, new Point(lx, ly), 1.4, 1.4);
+                    break;
+                case RoyaleLootKind.Shield:
+                    dc.DrawEllipse(CyanGlow, RoyaleLootPen, new Point(lx, ly), 4.2, 4.2);
+                    dc.DrawEllipse(null, RoyaleBotOutlinePen, new Point(lx, ly), 2.1, 2.1);
+                    break;
+                default:
+                    dc.DrawRoundedRectangle(EmeraldBrush, RoyaleLootPen, new Rect(lx - 4.0, ly - 4.0, 8.0, 8.0), 2, 2);
+                    dc.DrawLine(RoyaleMedkitCrossPen, new Point(lx - 2.3, ly), new Point(lx + 2.3, ly));
+                    dc.DrawLine(RoyaleMedkitCrossPen, new Point(lx, ly - 2.3), new Point(lx, ly + 2.3));
+                    break;
+            }
         }
 
-        // 3. Projectiles
+        // 3. Projectiles (directional energy bolts with tracer tail)
         foreach (var p in br.Projectiles)
         {
-            dc.DrawEllipse(AmberBrush, null, new Point(offX + p.X * size, offY + p.Y * size), 2.5, 2.5);
+            double px = offX + p.X * size;
+            double py = offY + p.Y * size;
+            double tx = offX + (p.X - p.Vx * 2.4) * size;
+            double ty = offY + (p.Y - p.Vy * 2.4) * size;
+            bool isHeroShot = !br.AllBotsUseNeuralNet && p.OwnerId == 0;
+            dc.DrawLine(isHeroShot ? RoyaleHeroBoltPen : RoyaleBoltTrailPen, new Point(tx, ty), new Point(px, py));
+            dc.DrawEllipse(Brushes.White, null, new Point(px, py), 1.8, 1.8);
         }
 
-        // 4. 30 Autonomous 103KNN Robots
+        // 4. 30 Autonomous Robots (highlight R01 in 1-vs-29 mode)
+        if (_cachedRoyaleHeroTag == null || Math.Abs(_cachedRoyaleHeroTagDpi - dpi) > 0.01)
+        {
+            _cachedRoyaleHeroTagDpi = dpi;
+            _cachedRoyaleHeroTag = new FormattedText("R01", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                HudFont, 8.5, CyanGlow, dpi);
+        }
+
         foreach (var b in br.Bots)
         {
             if (!b.Alive) continue;
             double bx = offX + b.X * size;
             double by = offY + b.Y * size;
+            double cos = Math.Cos(b.Angle);
+            double sin = Math.Sin(b.Angle);
 
-            var botBrush = b.WeaponTier >= 3 ? AmberBrush : (b.Shield > 10 ? CyanGlow : EmeraldBrush);
-            dc.PushTransform(new RotateTransform(b.Angle * 180.0 / Math.PI, bx, by));
-            dc.DrawEllipse(botBrush, new Pen(Brushes.Black, 1.0), new Point(bx, by), 5.5, 5.5);
-            dc.DrawLine(new Pen(Brushes.White, 1.5), new Point(bx + 3, by), new Point(bx + 8.5, by));
-            dc.Pop();
+            bool isSoleNeural = !br.AllBotsUseNeuralNet && b.Id == 0;
+            double bodyR = isSoleNeural ? 6.8 : 5.6;
 
-            dc.DrawRectangle(Brushes.Black, null, new Rect(bx - 6, by - 9, 12, 2));
-            dc.DrawRectangle(EmeraldBrush, null, new Rect(bx - 6, by - 9, 12 * Math.Clamp(b.Hp / b.MaxHp, 0, 1), 2));
+            if (isSoleNeural)
+            {
+                dc.DrawEllipse(null, RoyaleZonePen, new Point(bx, by), 11.5, 11.5);
+                dc.DrawEllipse(null, RoyaleRadarRingPen, new Point(bx, by), 16.0, 16.0);
+            }
+            else if (b.Shield > 1f)
+            {
+                dc.DrawEllipse(null, RoyaleShieldPen, new Point(bx, by), bodyR + 2.4, bodyR + 2.4);
+            }
+
+            var botBrush = isSoleNeural
+                ? CyanGlow
+                : (!br.AllBotsUseNeuralNet
+                    ? CoralBrush
+                    : (b.WeaponTier >= 3 ? AmberBrush : (b.Shield > 10 ? CyanGlow : EmeraldBrush)));
+            dc.DrawEllipse(botBrush, RoyaleBotOutlinePen, new Point(bx, by), bodyR, bodyR);
+            dc.DrawEllipse(Brushes.White, null, new Point(bx, by), 1.6, 1.6);
+            dc.DrawLine(RoyaleBotBarrelPen, new Point(bx + cos * 2.5, by + sin * 2.5), new Point(bx + cos * (bodyR + 3.8), by + sin * (bodyR + 3.8)));
+
+            // HP + Shield bars
+            dc.DrawRectangle(Brushes.Black, null, new Rect(bx - 7, by - bodyR - 5.5, 14, 2.5));
+            dc.DrawRectangle(isSoleNeural ? CyanGlow : EmeraldBrush, null, new Rect(bx - 7, by - bodyR - 5.5, 14 * Math.Clamp(b.Hp / b.MaxHp, 0, 1), 2.5));
+            if (b.Shield > 1f)
+            {
+                dc.DrawRectangle(CyanGlow, null, new Rect(bx - 7, by - bodyR - 2.6, 14 * Math.Clamp(b.Shield / 60f, 0, 1), 1.5));
+            }
+            if (isSoleNeural)
+            {
+                dc.DrawText(_cachedRoyaleHeroTag, new Point(bx - _cachedRoyaleHeroTag.Width / 2, by - bodyR - 17));
+            }
         }
         dc.Pop();
 
@@ -1369,61 +1448,86 @@ public sealed class GameArenaCanvas : FrameworkElement
         double labX = arenaAreaW + 6;
         double labY = 40;
         double labH = h - 48;
-        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(labX, labY, labW, labH), 8, 8);
+        dc.DrawRoundedRectangle(RoyaleHudBg, BorderPen, new Rect(labX, labY, labW, labH), 8, 8);
 
-        string rankTitle = br.LastRankedMatch > 0
-            ? $"🏆 RANKING GLOBAL ({br.LastRankedMatch} RONDAS)"
-            : "🏆 RANKING GLOBAL (0 RONDAS)";
-        var labTitle = new FormattedText(rankTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            HudFont, 10, AmberBrush, dpi);
-        dc.DrawText(labTitle, new Point(labX + 10, labY + 8));
+        if (_cachedRoyaleRankTitle == null || _cachedRoyaleRankedMatch != br.LastRankedMatch ||
+            _cachedRoyaleAllNeural != br.AllBotsUseNeuralNet || Math.Abs(_cachedRoyaleDpi - dpi) > 0.01)
+        {
+            _cachedRoyaleRankedMatch = br.LastRankedMatch;
+            _cachedRoyaleAllNeural = br.AllBotsUseNeuralNet;
+            _cachedRoyaleDpi = dpi;
+            string rankTitle = br.LastRankedMatch > 0
+                ? $"🏆 GLOBAL TOP 20 ({br.LastRankedMatch} ROUNDS)"
+                : "🏆 GLOBAL TOP 20 (0 ROUNDS)";
+            _cachedRoyaleRankTitle = new FormattedText(rankTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                HudFont, 9.8, AmberBrush, dpi);
+
+            _cachedRoyaleRowTexts.Clear();
+            int showCap = Math.Min(20, br.LastRoundRanking.Count);
+            for (int i = 0; i < showCap; i++)
+            {
+                var entry = br.LastRoundRanking[i];
+                bool isHeroRow = !br.AllBotsUseNeuralNet && entry.Tag == "R01";
+                var rankBrush = isHeroRow
+                    ? CyanGlow
+                    : entry.Rank switch
+                    {
+                        1 => AmberBrush,
+                        2 => CyanGlow,
+                        3 => EmeraldBrush,
+                        _ => Brushes.White
+                    };
+                string medal = entry.Rank switch { 1 => "🥇", 2 => "🥈", 3 => "🥉", _ => $"#{entry.Rank}" };
+                string heroMark = isHeroRow ? "★" : " ";
+                string rowTxt = $"{medal,-3}{heroMark}{entry.Tag}  Pts:{entry.TotalScore}  W:{entry.TotalWins}  K:{entry.TotalKills}  Ø#{entry.AvgRank:F1}";
+                _cachedRoyaleRowTexts.Add(new FormattedText(rowTxt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    HudFont, 8.1, rankBrush, dpi));
+            }
+
+            _cachedRoyaleHistTitle = new FormattedText("📜 CHAMPIONS HISTORY", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                HudFont, 9.0, CyanGlow, dpi);
+            _cachedRoyaleHistTexts.Clear();
+            for (int i = 0; i < Math.Min(3, br.SurvivorLog.Count); i++)
+            {
+                _cachedRoyaleHistTexts.Add(new FormattedText(br.SurvivorLog[i], CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    HudFont, 8.0, RoyaleHistTextBrush, dpi));
+            }
+        }
+
+        dc.DrawText(_cachedRoyaleRankTitle, new Point(labX + 10, labY + 8));
 
         if (br.LastRoundRanking.Count == 0)
         {
-            var waitFt = new FormattedText("El ranking acumulado aparecerá\nal terminar la primera ronda.",
-                CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10,
-                new SolidColorBrush(Color.FromRgb(148, 163, 184)), dpi);
+            var waitFt = new FormattedText("Cumulative ranking will appear\nafter the first round finishes.",
+                CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, RoyaleWaitTextBrush, dpi);
             dc.DrawText(waitFt, new Point(labX + 12, labY + 38));
             return;
         }
 
-        int showCount = Math.Min(12, br.LastRoundRanking.Count);
-        double rowH = Math.Min(22, (labH - 110) / showCount);
+        int showCount = _cachedRoyaleRowTexts.Count;
+        double rowH = Math.Max(14.5, Math.Min(19.5, (labH - 96) / Math.Max(1, showCount)));
         for (int i = 0; i < showCount; i++)
         {
+            double y = labY + 27 + i * rowH;
+            var rowRect = new Rect(labX + 8, y, labW - 16, rowH - 1.5);
             var entry = br.LastRoundRanking[i];
-            double y = labY + 30 + i * rowH;
-            var rowRect = new Rect(labX + 8, y, labW - 16, rowH - 2);
-
-            var rowBg = entry.Rank == 1
-                ? new SolidColorBrush(Color.FromArgb(80, 251, 191, 36))
-                : new SolidColorBrush(Color.FromRgb(18, 28, 46));
-            dc.DrawRoundedRectangle(rowBg, null, rowRect, 3, 3);
-
-            var rankBrush = entry.Rank switch
-            {
-                1 => AmberBrush,
-                2 => CyanGlow,
-                3 => EmeraldBrush,
-                _ => Brushes.White
-            };
-            string medal = entry.Rank switch { 1 => "🥇", 2 => "🥈", 3 => "🥉", _ => $"#{entry.Rank}" };
-            string rowTxt = $"{medal,-3} {entry.Tag}  Pts:{entry.TotalScore}  W:{entry.TotalWins}  K:{entry.TotalKills}  Ø#{entry.AvgRank:F1}";
-            var rowFt = new FormattedText(rowTxt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                HudFont, 8.8, rankBrush, dpi);
-            dc.DrawText(rowFt, new Point(rowRect.X + 6, rowRect.Y + 2));
+            bool isHeroRow = !br.AllBotsUseNeuralNet && entry.Tag == "R01";
+            var bg = isHeroRow ? RoyaleRowHeroBg : (entry.Rank == 1 ? RoyaleRowTopBg : RoyaleRowBg);
+            dc.DrawRoundedRectangle(bg, isHeroRow ? RoyaleZonePen : null, rowRect, 3, 3);
+            dc.DrawText(_cachedRoyaleRowTexts[i], new Point(rowRect.X + 5, rowRect.Y + 1));
         }
 
         // Overall History Log at bottom of Ranking Panel
-        double histY = labY + 36 + showCount * rowH;
-        var histTitle = new FormattedText("📜 HISTORIAL DE CAMPEONES", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            HudFont, 9.5, CyanGlow, dpi);
-        dc.DrawText(histTitle, new Point(labX + 10, histY));
-        for (int i = 0; i < Math.Min(4, br.SurvivorLog.Count); i++)
+        double histY = labY + 31 + showCount * rowH;
+        if (_cachedRoyaleHistTitle != null && histY + 20 < labY + labH)
         {
-            var hFt = new FormattedText(br.SurvivorLog[i], CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                HudFont, 8.5, new SolidColorBrush(Color.FromRgb(203, 213, 225)), dpi);
-            dc.DrawText(hFt, new Point(labX + 10, histY + 16 + i * 14));
+            dc.DrawText(_cachedRoyaleHistTitle, new Point(labX + 10, histY));
+            for (int i = 0; i < _cachedRoyaleHistTexts.Count; i++)
+            {
+                double lineY = histY + 14 + i * 12.5;
+                if (lineY + 12 > labY + labH) break;
+                dc.DrawText(_cachedRoyaleHistTexts[i], new Point(labX + 10, lineY));
+            }
         }
     }
 
@@ -1544,9 +1648,10 @@ public sealed class GameArenaCanvas : FrameworkElement
         }
         else
         {
+            string stepsLabel = inf.MaxSteps.HasValue ? $"STEPS: {inf.StepCount}/{inf.MaxSteps.Value}" : $"STEPS: {inf.StepCount}";
             string memStatus = inf.MemoryGuardTrace > 0.18f
                 ? $"MEM: GUARD TRACE {inf.MemoryGuardTrace * 100:F0}%"
-                : (inf.MemoryThreatFlux > 0.60f ? "MEM: CONE APPROACHING ▲" : (inf.MemoryThreatFlux < 0.40f ? "MEM: CONE RECEDING ▼" : $"STEPS: {inf.StepCount}"));
+                : (inf.MemoryThreatFlux > 0.60f ? "MEM: CONE APPROACHING ▲" : (inf.MemoryThreatFlux < 0.40f ? "MEM: CONE RECEDING ▼" : stepsLabel));
             hud = $"MISSION #{inf.MissionNumber}   |   CLEAR: {clearText}   |   {memStatus}";
         }
 

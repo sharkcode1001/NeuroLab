@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using _103KNN.Neuromorphic.Core;
+using _103KNN.Neuromorphic.Tasks;
 using _103KNN.Neuromorphic.Training;
+using NeuroLab.Games;
 
 namespace NeuroLab.Integration;
 
@@ -28,7 +30,7 @@ public sealed record NetworkVisualSnapshot(
 public sealed class Engine103KnnAdapter : IDisposable
 {
     private readonly object _sync = new();
-    private NeuromorphicTrainableNetwork? _network;
+    private NeuromorphicFeedforwardNetwork? _network;
     private int[] _topology = Array.Empty<int>();
     private float[]? _lastInput;
     private float[]? _lastOutput;
@@ -50,6 +52,15 @@ public sealed class Engine103KnnAdapter : IDisposable
     public NeuromorphicInferenceMetrics LastMetrics => _lastMetrics;
     public bool IsInitialized => _network != null;
     public int TrainingSteps => _trainingSteps;
+    public NeuromorphicPackageKind ActivePackageKind { get; private set; } = NeuromorphicPackageKind.Core;
+    public string ActiveNuGetPackageName => ActivePackageKind switch
+    {
+        NeuromorphicPackageKind.Tasks => "103KNN.Neuromorphic.Tasks",
+        NeuromorphicPackageKind.Recurrent => "103KNN.Neuromorphic.Recurrent",
+        NeuromorphicPackageKind.Convolutional => "103KNN.Neuromorphic.Convolutional",
+        NeuromorphicPackageKind.Reservoir => "103KNN.Neuromorphic.Reservoir",
+        _ => "103KNN.Neuromorphic.Core"
+    };
 
     public double ConsumeEngineTimeMs()
     {
@@ -62,7 +73,8 @@ public sealed class Engine103KnnAdapter : IDisposable
         IReadOnlyList<int> hiddenLayers,
         int outputDim,
         CognitiveConfig? config = null,
-        int seed = 103)
+        int seed = 103,
+        NeuromorphicPackageKind packageKind = NeuromorphicPackageKind.Core)
     {
         if (inputDim <= 0) throw new ArgumentOutOfRangeException(nameof(inputDim));
         if (outputDim <= 0) throw new ArgumentOutOfRangeException(nameof(outputDim));
@@ -102,7 +114,17 @@ public sealed class Engine103KnnAdapter : IDisposable
         lock (_sync)
         {
             _network?.Dispose();
-            _network = new NeuromorphicTrainableNetwork(maps, cfg, seed);
+            if (packageKind == NeuromorphicPackageKind.Tasks)
+            {
+                int[]? hiddenSizes = layers.Count > 2 ? layers.GetRange(1, layers.Count - 2).ToArray() : null;
+                _network = NeuromorphicTasks.CreateTabularClassifier(inputDim, outputDim, hiddenSizes);
+                ActivePackageKind = NeuromorphicPackageKind.Tasks;
+            }
+            else
+            {
+                _network = new NeuromorphicFeedforwardNetwork(maps, cfg, seed);
+                ActivePackageKind = NeuromorphicPackageKind.Core;
+            }
             _topology = layers.ToArray();
             TotalNeurons = neurons;
             TotalSynapses = synapses;
@@ -211,7 +233,7 @@ public sealed class Engine103KnnAdapter : IDisposable
         }
     }
 
-    public void LoadModel(string baseFilePath)
+    public void LoadModel(string baseFilePath, int? expectedInputDim = null, int? expectedOutputDim = null)
     {
         var loaded = NeuromorphicModelPersistence.Load(baseFilePath);
         var topo = new List<int>();
@@ -229,6 +251,16 @@ public sealed class Engine103KnnAdapter : IDisposable
             }
         }
 
+        int loadedIn = topo.Count > 0 ? topo[0] : 0;
+        int loadedOut = topo.Count > 0 ? topo[^1] : 0;
+        if ((expectedInputDim.HasValue && loadedIn != expectedInputDim.Value) ||
+            (expectedOutputDim.HasValue && loadedOut != expectedOutputDim.Value))
+        {
+            loaded.Dispose();
+            throw new InvalidOperationException(
+                $"Model topology mismatch: expected {expectedInputDim}→{expectedOutputDim}, got {loadedIn}→{loadedOut}.");
+        }
+
         lock (_sync)
         {
             _network?.Dispose();
@@ -240,6 +272,17 @@ public sealed class Engine103KnnAdapter : IDisposable
             _lastInput = null;
             _lastOutput = null;
             _lastMetrics = default;
+        }
+    }
+
+    public void ClearLastActivity()
+    {
+        lock (_sync)
+        {
+            _lastInput = null;
+            _lastOutput = null;
+            _lastMetrics = default;
+            _lastPredictMs = 0;
         }
     }
 

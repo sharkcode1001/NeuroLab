@@ -1,0 +1,29 @@
+name: Build NeuroLab
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore NeuroLab.slnx
+
+      - name: Build (Release)
+        run: dotnet build NeuroLab.slnx -c Release --no-restore
+
+      - name: Smoke Tests (Release)
+        run: dotnet test NeuroLab.slnx -c Release --no-build --verbosity normal

@@ -13,11 +13,12 @@ public sealed class SnakeEnvironment : IGameEnvironment
 {
     public string Id => "snake";
     public string DisplayName => "NeuroSnake";
-    public string Description => "La serpiente que aprende a buscar comida y evitar colisiones.";
+    public string Description => "Egocentric cyber-snake: sense obstacles and relative food direction to forage without colliding.";
+    public NeuromorphicPackageKind PackageKind => NeuromorphicPackageKind.Tasks;
     public int InputDim => 6;
     public int OutputDim => 3;
-    public string[] InputLabels => new[] { "Front Dist", "Left Dist", "Right Dist", "Food Rel X", "Food Rel Y", "Direction" };
-    public string[] ActionLabels => new[] { "Recto", "Izquierda", "Derecha" };
+    public string[] InputLabels => new[] { "Front Danger", "Left Danger", "Right Danger", "Food Ahead", "Food Side", "Open Front" };
+    public string[] ActionLabels => new[] { "Straight", "Left", "Right" };
 
     public int GridWidth { get; } = 18;
     public int GridHeight { get; } = 18;
@@ -89,7 +90,7 @@ public sealed class SnakeEnvironment : IGameEnvironment
         return IsOnBody(p, ignoreTail: true);
     }
 
-    private float RayDistance(int dir)
+    private int RaySteps(int dir)
     {
         int x = _body[0].X;
         int y = _body[0].Y;
@@ -98,12 +99,15 @@ public sealed class SnakeEnvironment : IGameEnvironment
         {
             x += Dx[dir];
             y += Dy[dir];
-            dist++;
-            if (x < 0 || x >= GridWidth || y < 0 || y >= GridHeight || IsOnBody(new GridPoint(x, y), ignoreTail: false))
+            if (x < 0 || x >= GridWidth || y < 0 || y >= GridHeight || IsOnBody(new GridPoint(x, y), ignoreTail: true))
                 break;
+            dist++;
         }
-        return Math.Clamp((float)dist / GridWidth, 0f, 1f);
+        return dist;
     }
+
+    private float RayDistance(int dir)
+        => Math.Clamp((RaySteps(dir) + 1f) / GridWidth, 0f, 1f);
 
     public float[] GetState()
     {
@@ -111,22 +115,60 @@ public sealed class SnakeEnvironment : IGameEnvironment
         int leftDir = (Direction + 3) % 4;
         int rightDir = (Direction + 1) % 4;
 
-        float frontDist = RayDistance(Direction);
-        float leftDist = RayDistance(leftDir);
-        float rightDist = RayDistance(rightDir);
+        int fSteps = RaySteps(Direction);
+        int lSteps = RaySteps(leftDir);
+        int rSteps = RaySteps(rightDir);
 
-        float relX = (float)(Food.X - head.X) / GridWidth;
-        float relY = (float)(Food.Y - head.Y) / GridHeight;
+        // Inverse-distance danger signals: 1.0 when obstacle is immediately adjacent, ~0 when far
+        float frontDanger = 1f / (fSteps + 1f);
+        float leftDanger = 1f / (lSteps + 1f);
+        float rightDanger = 1f / (rSteps + 1f);
+
+        // Egocentric food projection onto snake's forward & right axes
+        int dfx = Food.X - head.X;
+        int dfy = Food.Y - head.Y;
+        int fwdDot = dfx * Dx[Direction] + dfy * Dy[Direction];
+        int rightDot = dfx * Dx[rightDir] + dfy * Dy[rightDir];
+
+        float foodAhead = Math.Clamp(0.5f + (float)fwdDot / (GridWidth * 1.2f), 0f, 1f);
+        float foodSide = Math.Clamp(0.5f + (float)rightDot / (GridWidth * 1.2f), 0f, 1f);
+        float openFront = Math.Clamp((float)fSteps / GridWidth, 0f, 1f);
 
         return new[]
         {
-            frontDist,
-            leftDist,
-            rightDist,
-            Math.Clamp(relX * 0.5f + 0.5f, 0f, 1f),
-            Math.Clamp(relY * 0.5f + 0.5f, 0f, 1f),
-            Direction / 3.0f
+            frontDanger,
+            leftDanger,
+            rightDanger,
+            foodAhead,
+            foodSide,
+            openFront
         };
+    }
+
+    private int CountReachableCells(GridPoint start)
+    {
+        var visited = new bool[GridWidth, GridHeight];
+        var queue = new Queue<GridPoint>(64);
+        visited[start.X, start.Y] = true;
+        queue.Enqueue(start);
+        int count = 0;
+
+        while (queue.Count > 0)
+        {
+            var cur = queue.Dequeue();
+            count++;
+            for (int d = 0; d < 4; d++)
+            {
+                int nx = cur.X + Dx[d];
+                int ny = cur.Y + Dy[d];
+                if (nx < 0 || nx >= GridWidth || ny < 0 || ny >= GridHeight) continue;
+                if (visited[nx, ny]) continue;
+                if (IsOnBody(new GridPoint(nx, ny), ignoreTail: true)) continue;
+                visited[nx, ny] = true;
+                queue.Enqueue(new GridPoint(nx, ny));
+            }
+        }
+        return count;
     }
 
     public float[]? GetOracleTarget()
@@ -142,9 +184,11 @@ public sealed class SnakeEnvironment : IGameEnvironment
             var next = new GridPoint(head.X + Dx[d], head.Y + Dy[d]);
             if (IsCollision(next)) continue;
 
+            int reachable = CountReachableCells(next);
             int manhattan = Math.Abs(next.X - Food.X) + Math.Abs(next.Y - Food.Y);
-            // Prefer safe moves that get closer to food and have open space
-            double score = -manhattan + RayDistance(d) * 2.0;
+            // Strongly avoid dead-end pockets smaller than snake body, then minimize distance to food
+            double pocketPenalty = reachable < _body.Count + 4 ? -100.0 + reachable : 0.0;
+            double score = pocketPenalty - manhattan + RayDistance(d) * 1.5;
             if (score > bestScore)
             {
                 bestScore = score;
@@ -159,6 +203,9 @@ public sealed class SnakeEnvironment : IGameEnvironment
 
     public StepOutcome Step(int action)
     {
+        if (IsEpisodeOver)
+            return new StepOutcome(0f, true, FoodEaten >= 3, CurrentScore);
+
         StepCount++;
         _stepsSinceFood++;
 
@@ -173,27 +220,33 @@ public sealed class SnakeEnvironment : IGameEnvironment
         if (IsCollision(next))
         {
             IsEpisodeOver = true;
-            return new StepOutcome(-10f, true, FoodEaten > 0, CurrentScore);
+            return new StepOutcome(-12f, true, FoodEaten >= 3, CurrentScore);
         }
 
         _body.Insert(0, next);
-        float reward = -0.01f;
+        float reward = -0.02f;
 
         if (next == Food)
         {
             FoodEaten++;
             if (FoodEaten > HighScore) HighScore = FoodEaten;
             _stepsSinceFood = 0;
-            reward += 10f;
+            reward += 15f;
             SpawnFood();
         }
         else
         {
             _body.RemoveAt(_body.Count - 1);
             int newDist = Math.Abs(next.X - Food.X) + Math.Abs(next.Y - Food.Y);
-            reward += newDist < prevDist ? 0.1f : -0.1f;
+            reward += newDist < prevDist ? 0.25f : -0.25f;
         }
 
-        return new StepOutcome(reward, false, FoodEaten > 0, CurrentScore);
+        if (_stepsSinceFood >= GridWidth * GridHeight)
+        {
+            IsEpisodeOver = true;
+            return new StepOutcome(-6f, true, FoodEaten >= 3, CurrentScore);
+        }
+
+        return new StepOutcome(reward, false, FoodEaten >= 3, CurrentScore);
     }
 }

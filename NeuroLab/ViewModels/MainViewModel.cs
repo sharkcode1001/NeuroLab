@@ -25,11 +25,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private readonly SnakeEnvironment _snake = new();
     private readonly MazeEnvironment _maze = new();
     private readonly RacerEnvironment _racer = new();
-    private readonly SurvivalEnvironment _survival = new();
+    private readonly CatchEnvironment _catch = new();
     private readonly EcosystemEnvironment _ecosystem = new();
-    private readonly ConquestEnvironment _conquest = new();
-    private readonly TowerEnvironment _tower = new();
-    private readonly ArenaEnvironment _arena = new();
+    private readonly DodgeEnvironment _dodge = new();
+    private readonly DroneEnvironment _drone = new();
+    private readonly LanderEnvironment _lander = new();
     private readonly BattleRoyaleEnvironment _royale = new();
     private readonly InfiltratorEnvironment _infiltrator = new();
 
@@ -54,11 +54,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public bool IsSnakeSelected => _currentGame is SnakeEnvironment;
     public bool IsMazeSelected => _currentGame is MazeEnvironment;
     public bool IsRacerSelected => _currentGame is RacerEnvironment;
-    public bool IsSurvivalSelected => _currentGame is SurvivalEnvironment;
+    public bool IsCatchSelected => _currentGame is CatchEnvironment;
     public bool IsEcosystemSelected => _currentGame is EcosystemEnvironment;
-    public bool IsConquestSelected => _currentGame is ConquestEnvironment;
-    public bool IsTowerSelected => _currentGame is TowerEnvironment;
-    public bool IsArenaSelected => _currentGame is ArenaEnvironment;
+    public bool IsDodgeSelected => _currentGame is DodgeEnvironment;
+    public bool IsDroneSelected => _currentGame is DroneEnvironment;
+    public bool IsLanderSelected => _currentGame is LanderEnvironment;
     public bool IsRoyaleSelected => _currentGame is BattleRoyaleEnvironment;
     public bool IsInfiltratorSelected => _currentGame is InfiltratorEnvironment;
 
@@ -102,7 +102,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public bool IsBusyHeadless
     {
         get => _isBusyHeadless;
-        private set => SetProperty(ref _isBusyHeadless, value);
+        private set
+        {
+            if (SetProperty(ref _isBusyHeadless, value))
+                CommandManager.InvalidateRequerySuggested();
+        }
     }
 
     // Hyperparameters & Custom Arbitrary Topology
@@ -247,6 +251,22 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     public int[] InfiltratorGuardOptions { get; } = { 0, 1, 2, 3, 4, 5, 6, 8, 10 };
     public int[] InfiltratorCameraOptions { get; } = { 0, 1, 2, 3, 4, 5, 6, 8 };
+    public string[] InfiltratorStepLimitOptions { get; } = { "Unlimited", "400", "500", "800", "1200", "2000" };
+
+    public string InfiltratorStepLimit
+    {
+        get => _infiltrator.MaxSteps.HasValue ? _infiltrator.MaxSteps.Value.ToString() : "Unlimited";
+        set
+        {
+            int? parsed = int.TryParse(value, out int limit) && limit > 0 ? limit : null;
+            if (_infiltrator.MaxSteps != parsed)
+            {
+                _infiltrator.MaxSteps = parsed;
+                OnPropertyChanged();
+                VisualsUpdated?.Invoke();
+            }
+        }
+    }
 
     public int InfiltratorGuardCount
     {
@@ -276,9 +296,24 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public bool RoyaleAllNeuralNets
+    {
+        get => _royale.AllBotsUseNeuralNet;
+        set
+        {
+            if (_royale.AllBotsUseNeuralNet != value)
+            {
+                _royale.AllBotsUseNeuralNet = value;
+                OnPropertyChanged();
+                VisualsUpdated?.Invoke();
+            }
+        }
+    }
+
     // KPI Strings
     private string _statusText = "ENGINE READY";
     public string StatusText { get => _statusText; private set => SetProperty(ref _statusText, value); }
+    public void SetStatus(string status) => StatusText = status;
 
     private string _episodesText = "0";
     public string EpisodesText { get => _episodesText; private set => SetProperty(ref _episodesText, value); }
@@ -313,7 +348,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private string _appRamText = "0 MB";
     public string AppRamText { get => _appRamText; private set => SetProperty(ref _appRamText, value); }
 
-    private string _learningSummaryText = "Sin episodios aún — pulsa Run Live o Train +50";
+    private string _learningSummaryText = "No episodes yet — press Run Live or Train";
     public string LearningSummaryText { get => _learningSummaryText; private set => SetProperty(ref _learningSummaryText, value); }
 
     private string _topologySummaryText = "—";
@@ -432,7 +467,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public MainViewModel()
     {
         _controller = new TrainingController(_adapter, _buffer, _evaluation);
-        Games = new IGameEnvironment[] { _pong, _snake, _maze, _racer, _survival, _ecosystem, _conquest, _tower, _arena, _royale, _infiltrator };
+        Games = new IGameEnvironment[] { _pong, _snake, _maze, _racer, _catch, _ecosystem, _dodge, _drone, _lander, _royale, _infiltrator };
         _currentGame = _pong;
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(28) };
@@ -476,7 +511,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         {
             _buffer.Clear();
             OnPropertyChanged(nameof(BufferCountText));
-            StatusText = "REPLAY BUFFER VACIADO (0 MUESTRAS)";
+            StatusText = "REPLAY BUFFER CLEARED (0 SAMPLES)";
         });
         ResetMetricsCommand = new RelayCommand(ResetMetrics, () => !IsBusyHeadless);
 
@@ -500,31 +535,31 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             "snake" => _snake,
             "maze" => _maze,
             "racer" => _racer,
-            "survival" => _survival,
+            "catch" => _catch,
             "ecosystem" => _ecosystem,
-            "conquest" => _conquest,
-            "tower" => _tower,
-            "arena" => _arena,
+            "dodge" => _dodge,
+            "drone" => _drone,
+            "lander" => _lander,
             "royale" => _royale,
             "infiltrator" => _infiltrator,
             _ => _pong
         };
 
-        _timer.Interval = (_currentGame is PongEnvironment || _currentGame is RacerEnvironment || _currentGame is ArenaEnvironment)
+        _timer.Interval = (_currentGame is PongEnvironment || _currentGame is RacerEnvironment || _currentGame is LanderEnvironment || _currentGame is DodgeEnvironment || _currentGame is CatchEnvironment || _currentGame is DroneEnvironment || _currentGame is BattleRoyaleEnvironment)
             ? TimeSpan.FromMilliseconds(28)
-            : ((_currentGame is SurvivalEnvironment || _currentGame is EcosystemEnvironment || _currentGame is TowerEnvironment || _currentGame is BattleRoyaleEnvironment || _currentGame is InfiltratorEnvironment)
+            : ((_currentGame is EcosystemEnvironment || _currentGame is InfiltratorEnvironment)
                 ? TimeSpan.FromMilliseconds(45)
-                : (_currentGame is ConquestEnvironment ? TimeSpan.FromMilliseconds(160) : TimeSpan.FromMilliseconds(75)));
+                : TimeSpan.FromMilliseconds(75));
 
         OnPropertyChanged(nameof(IsPongSelected));
         OnPropertyChanged(nameof(IsSnakeSelected));
         OnPropertyChanged(nameof(IsMazeSelected));
         OnPropertyChanged(nameof(IsRacerSelected));
-        OnPropertyChanged(nameof(IsSurvivalSelected));
+        OnPropertyChanged(nameof(IsCatchSelected));
         OnPropertyChanged(nameof(IsEcosystemSelected));
-        OnPropertyChanged(nameof(IsConquestSelected));
-        OnPropertyChanged(nameof(IsTowerSelected));
-        OnPropertyChanged(nameof(IsArenaSelected));
+        OnPropertyChanged(nameof(IsDodgeSelected));
+        OnPropertyChanged(nameof(IsDroneSelected));
+        OnPropertyChanged(nameof(IsLanderSelected));
         OnPropertyChanged(nameof(IsRoyaleSelected));
         OnPropertyChanged(nameof(IsInfiltratorSelected));
 
@@ -560,11 +595,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         };
 
         var hidden = ParseHiddenLayers();
-        _adapter.Initialize(_currentGame.InputDim, hidden, _currentGame.OutputDim, cfg, seed: 103);
-        if (_currentGame is RacerEnvironment)
-        {
-            _controller.InitializeRacerRivals(_currentGame.InputDim, hidden, _currentGame.OutputDim, cfg);
-        }
+        _adapter.Initialize(_currentGame.InputDim, hidden, _currentGame.OutputDim, cfg, seed: 103, packageKind: _currentGame.PackageKind);
         _buffer.Clear();
         _evaluation.Clear();
         _currentGame.Reset();
@@ -586,7 +617,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         if (_currentGame is InfiltratorEnvironment inf) inf.ResetStats();
         _currentGame.Reset();
         RefreshKpis(0, 0);
-        StatusText = "MÉTRICAS REINICIADAS (PESOS CONSERVADOS)";
+        StatusText = "METRICS RESET (WEIGHTS PRESERVED)";
         VisualsUpdated?.Invoke();
     }
 
@@ -687,15 +718,15 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         ScoreSummaryText = _currentGame switch
         {
-            PongEnvironment p => $"Interceptions: {p.AiHits}/{p.AiHits + p.AiMisses} ({p.CurrentScore:F0}%)",
+            PongEnvironment p => $"Hits: {p.AiHits} (Rally: {p.RallyHits})  |  Misses: {p.AiMisses}  |  Score: {p.CurrentScore:F0}",
             SnakeEnvironment s => $"Food: {s.FoodEaten}  |  Best: {s.HighScore}",
-            MazeEnvironment m => $"Split: {m.CurrentSplit}  |  Steps: {m.StepCount}",
-            RacerEnvironment r => $"Pos: {r.AiPosition}/3  |  Laps: {r.LapsCompleted} (Best: {r.BestLaps})  |  Progress: {r.TrackProgress * 100:F0}%  |  Last: {(r.LastLapSteps > 0 ? $"{r.LastLapSteps}s" : "--")}  |  Best: {(r.BestLapSteps > 0 ? $"{r.BestLapSteps}s" : "--")}",
-            SurvivalEnvironment sv => $"Survived: {sv.StepCount}  |  Kills: {sv.EnemiesEliminated}  |  Best: {sv.BestSurvivalSteps}",
+            MazeEnvironment m => $"Split: {m.CurrentSplit}  |  Steps: {m.StepCount}/{MazeEnvironment.MaxSteps}  |  Gems: {m.GemsCollected}/{m.TotalGems}",
+            RacerEnvironment r => $"Laps: {r.LapsCompleted} (Best: {r.BestLaps})  |  Progress: {r.TrackProgress * 100:F0}%  |  Last: {(r.LastLapSteps > 0 ? $"{r.LastLapSteps}s" : "--")}  |  Best: {(r.BestLapSteps > 0 ? $"{r.BestLapSteps}s" : "--")}",
+            CatchEnvironment ct => $"Caught: {ct.OrbsCaught} (Best: {ct.BestOrbs})  |  Lives: {ct.Lives}  |  {ct.LastOutcomeSummary}",
             EcosystemEnvironment eco => $"Gen: {eco.Generation}  |  Offspring: {eco.OffspringCount}  |  Best: {eco.BestSurvivalSteps}",
-            ConquestEnvironment cq => $"Blue: {cq.BlueTiles}  |  Red: {cq.RedTiles}  |  Wins: {cq.BlueWins}",
-            TowerEnvironment td => $"Wave: {td.Wave}  |  Lives: {td.Lives}  |  Kills: {td.Kills}",
-            ArenaEnvironment ar => $"Tourney #{ar.TournamentNumber} ({ar.MatchRound}/4)  |  Stage: {ar.PlayerCreature.EvolutionStage}  |  Wins: {ar.BattlesWon}",
+            DodgeEnvironment dg => $"Orbs: {dg.OrbsCollected} (Best: {dg.BestOrbs})  |  Waves: {dg.WavesCleared}  |  {dg.LastOutcomeSummary}",
+            DroneEnvironment dr => $"Gates: {dr.GatesCleared} (Best: {dr.BestGates})  |  Step: {dr.StepCount}  |  {dr.LastOutcomeSummary}",
+            LanderEnvironment ld => $"Landings: {ld.LandingsCount}/{ld.AttemptsCount}  |  Fuel: {ld.Fuel * 100:F0}%  |  {ld.LastOutcomeSummary}",
             BattleRoyaleEnvironment br => $"Match #{br.MatchNumber}  |  Alive: {br.AliveCount}/30  |  Winner: {br.LastWinner}",
             InfiltratorEnvironment inf => $"Mission #{inf.MissionNumber}  |  Win: {inf.MissionsCleared}/{inf.TotalCompletedMissions} ({(inf.TotalCompletedMissions > 0 ? (inf.MissionsCleared * 100.0 / inf.TotalCompletedMissions) : 0):F1}%)  |  {inf.LastDefeatReason}",
             _ => ""
@@ -709,7 +740,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         var hist = _evaluation.History;
         if (hist.Count == 0)
         {
-            LearningSummaryText = "No episodes yet — press Run Live or Train +50";
+            LearningSummaryText = "No episodes yet — press Run Live or Train";
         }
         else
         {
@@ -723,7 +754,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             for (int i = hist.Count - recentCount; i < hist.Count; i++) recentRate += hist[i].IsSuccess ? 100.0 : 0.0;
             recentRate /= recentCount;
 
-            LearningSummaryText = $"Inicio: {earlyRate:F0}%  →  Reciente: {recentRate:F0}%   |   Error (Loss): {hist[^1].AverageLoss:F4}";
+            LearningSummaryText = $"Start: {earlyRate:F0}%  →  Recent: {recentRate:F0}%   |   Loss: {hist[^1].AverageLoss:F4}";
         }
     }
 
@@ -758,14 +789,21 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         var dlg = new SaveFileDialog
         {
-            Title = "Guardar Checkpoint de Red 103KNN",
+            Title = "Save 103KNN Network Checkpoint",
             Filter = "103KNN Model (*.json)|*.json",
             FileName = $"103knn_{_currentGame.Id}_checkpoint.json"
         };
         if (dlg.ShowDialog() == true)
         {
-            _adapter.SaveModel(dlg.FileName);
-            StatusText = $"GUARDADO: {System.IO.Path.GetFileName(dlg.FileName)}";
+            try
+            {
+                _adapter.SaveModel(dlg.FileName);
+                StatusText = $"SAVED: {System.IO.Path.GetFileName(dlg.FileName)}";
+            }
+            catch (Exception ex)
+            {
+                StatusText = $"SAVE ERROR: {ex.Message}";
+            }
         }
     }
 
@@ -773,15 +811,34 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         var dlg = new OpenFileDialog
         {
-            Title = "Cargar Checkpoint de Red 103KNN",
+            Title = "Load 103KNN Network Checkpoint",
             Filter = "103KNN Model (*.json)|*.json"
         };
         if (dlg.ShowDialog() == true)
         {
-            _adapter.LoadModel(dlg.FileName);
-            StatusText = $"CARGADO: {System.IO.Path.GetFileName(dlg.FileName)}";
-            RefreshKpis(_evaluation.RollingLatencyMs, 0);
-            VisualsUpdated?.Invoke();
+            try
+            {
+                _adapter.LoadModel(dlg.FileName, _currentGame.InputDim, _currentGame.OutputDim);
+                var topo = _adapter.Topology;
+                if (topo.Count > 2)
+                {
+                    var hidden = new int[topo.Count - 2];
+                    for (int i = 0; i < hidden.Length; i++)
+                        hidden[i] = topo[i + 1];
+                    HiddenLayersText = string.Join(", ", hidden);
+                }
+                else
+                {
+                    HiddenLayersText = string.Empty;
+                }
+                StatusText = $"LOADED: {System.IO.Path.GetFileName(dlg.FileName)}";
+                RefreshKpis(_evaluation.RollingLatencyMs, 0);
+                VisualsUpdated?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                StatusText = $"LOAD ERROR: {ex.Message}";
+            }
         }
     }
 
@@ -789,6 +846,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         _timer.Stop();
         _telemetryTimer.Stop();
+        _headlessCts?.Cancel();
+        _headlessCts?.Dispose();
         _adapter.Dispose();
         _royale.Dispose();
     }

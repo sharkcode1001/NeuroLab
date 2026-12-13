@@ -60,14 +60,14 @@ public sealed class LearningChartControl : FrameworkElement
         }
 
         // Legend
-        var legendSuccess = new FormattedText("■ Éxito % (móvil)", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, ChartFont, 10, SuccessPen.Brush, dpi);
-        var legendLoss = new FormattedText("■ Error / Loss (bajar = mejor)", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, ChartFont, 10, LossPen.Brush, dpi);
+        var legendSuccess = new FormattedText("■ Success % (rolling)", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, ChartFont, 10, SuccessPen.Brush, dpi);
+        var legendLoss = new FormattedText("■ Loss (lower = better)", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, ChartFont, 10, LossPen.Brush, dpi);
         dc.DrawText(legendSuccess, new Point(padL, 4));
         dc.DrawText(legendLoss, new Point(padL + legendSuccess.Width + 14, 4));
 
         if (_metrics.Count < 2)
         {
-            var emptyFt = new FormattedText("Completa 2+ episodios (Run Live o Train +50) para ver la curva",
+            var emptyFt = new FormattedText("Complete 2+ episodes (Run Live or Train +50) to see the curve",
                 CultureInfo.InvariantCulture, FlowDirection.LeftToRight, ChartFont, 10.5, TextBrush, dpi);
             dc.DrawText(emptyFt, new Point(padL + Math.Max(0, (plotW - emptyFt.Width) / 2), padT + plotH / 2 - emptyFt.Height / 2));
             return;

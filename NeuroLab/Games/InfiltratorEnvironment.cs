@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace NeuroLab.Games;
 
+public sealed record ObstacleRect(float X, float Y, float W, float H);
+
 public sealed class SecurityCamera
 {
     public float X { get; init; }
@@ -34,7 +36,7 @@ public sealed class InfiltratorEnvironment : IGameEnvironment
 {
     public string Id => "infiltrator";
     public string DisplayName => "NeuroInfiltrator";
-    public string Description => "Infiltración sigilosa: evita cámaras, esquiva guardias y alcanza el objetivo.";
+    public string Description => "Stealth infiltration: avoid cameras, evade guards, and reach the target.";
     public int InputDim => 9;
     public int OutputDim => 5;
     public string[] InputLabels => new[]
@@ -43,7 +45,7 @@ public sealed class InfiltratorEnvironment : IGameEnvironment
         "Path N", "Path S", "Path W", "Path E",
         "Guard Mem"
     };
-    public string[] ActionLabels => new[] { "Norte", "Sur", "Oeste", "Este", "Esperar" };
+    public string[] ActionLabels => new[] { "North", "South", "West", "East", "Wait" };
 
     public float PlayerX { get; private set; }
     public float PlayerY { get; private set; }
@@ -72,6 +74,7 @@ public sealed class InfiltratorEnvironment : IGameEnvironment
     public double CurrentScore => MissionsCleared * 100 + Math.Max(0, 100 - AlertLevel);
     public int StepCount { get; private set; }
     public bool IsEpisodeOver { get; private set; }
+    public int? MaxSteps { get; set; } = null;
 
     public float GuardProximityRadius { get; } = 0.055f;
 
@@ -117,7 +120,7 @@ public sealed class InfiltratorEnvironment : IGameEnvironment
     public float MemoryGuardDelta { get; private set; } = 0.5f;
     public float MemoryWaitRatio { get; private set; } = 0f;
 
-    public string LastDefeatReason { get; private set; } = "Infiltración en progreso";
+    public string LastDefeatReason { get; private set; } = "Infiltration in progress";
     public bool LastMissionWasSuccess { get; private set; }
     public int DefeatBannerCountdown { get; set; }
 
@@ -772,7 +775,7 @@ public sealed class InfiltratorEnvironment : IGameEnvironment
                 if (Math.Abs(NormalizeAngle(ang - c.CurrentAngle)) <= 0.46f)
                 {
                     spotted = true;
-                    defeatReason = $"DETECTED: Cámara #{camIndex} interceptó al agente";
+                    defeatReason = $"DETECTED: Camera #{camIndex} intercepted the agent";
                     break;
                 }
             }
@@ -831,7 +834,7 @@ public sealed class InfiltratorEnvironment : IGameEnvironment
                 if (pDist < GuardProximityRadius && HasLineOfSight(g.X, g.Y, PlayerX, PlayerY))
                 {
                     spotted = true;
-                    defeatReason = $"DETECTED: Zona de proximidad del Guardia #{guardIndex} ({pDist:F3} < {GuardProximityRadius:F3})";
+                    defeatReason = $"DETECTED: Guard #{guardIndex} proximity ring ({pDist:F3} < {GuardProximityRadius:F3})";
                     break;
                 }
                 else if (pDist <= g.Range && HasLineOfSight(g.X, g.Y, PlayerX, PlayerY))
@@ -840,7 +843,7 @@ public sealed class InfiltratorEnvironment : IGameEnvironment
                     if (Math.Abs(NormalizeAngle(ang - g.Angle)) <= 0.46f)
                     {
                         spotted = true;
-                        defeatReason = $"DETECTED: Cono de luz del Guardia #{guardIndex}";
+                        defeatReason = $"DETECTED: Guard #{guardIndex} vision cone";
                         break;
                     }
                 }
@@ -864,18 +867,18 @@ public sealed class InfiltratorEnvironment : IGameEnvironment
         {
             MissionsCleared++;
             IsEpisodeOver = true;
-            LastDefeatReason = "¡ÉXITO! Terminal de Extracción Alcanzada";
+            LastDefeatReason = "SUCCESS! Extraction Terminal Reached";
             LastMissionWasSuccess = true;
             DefeatBannerCountdown = 30;
             return new StepOutcome(15f, true, true, CurrentScore);
         }
 
-        // Mission Timeout (500 steps)
-        if (StepCount >= 500)
+        // Mission Timeout (configurable; null = unlimited)
+        if (MaxSteps.HasValue && StepCount >= MaxSteps.Value)
         {
             MissionsFailed++;
             IsEpisodeOver = true;
-            LastDefeatReason = "TIMEOUT: 500 Pasos Agotados (Sin llegar a la meta)";
+            LastDefeatReason = $"TIMEOUT: {MaxSteps.Value} steps exhausted (Target not reached)";
             LastMissionWasSuccess = false;
             DefeatBannerCountdown = 30;
             return new StepOutcome(-5f, true, false, CurrentScore);

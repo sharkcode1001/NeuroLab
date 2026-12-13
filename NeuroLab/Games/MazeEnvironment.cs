@@ -11,27 +11,36 @@ public enum MazeSplit
 }
 
 /// <summary>
-/// NeuroMaze: Procedural maze navigation to evaluate real generalization across
-/// Training, Validation, and completely Unseen mazes.
+/// NeuroMaze: Procedural cyber-labyrinth navigation with braided loops, collectible data gems,
+/// breadcrumb trail, and Training/Validation/Unseen generalization splits.
 /// </summary>
 public sealed class MazeEnvironment : IGameEnvironment
 {
     public string Id => "maze";
     public string DisplayName => "NeuroMaze";
-    public string Description => "El laberinto inteligente para medir generalización real.";
+    public string Description => "Procedural cyber-labyrinth to measure real-world generalization.";
     public int InputDim => 6;
     public int OutputDim => 3;
     public string[] InputLabels => new[] { "Wall Front", "Wall Left", "Wall Right", "Exit Rel X", "Exit Rel Y", "Direction" };
-    public string[] ActionLabels => new[] { "Avanzar", "Girar Izq", "Girar Der" };
+    public string[] ActionLabels => new[] { "Forward", "Turn Left", "Turn Right" };
 
-    public int Width { get; } = 13;
-    public int Height { get; } = 13;
-    public bool[,] Walls { get; private set; } = new bool[13, 13];
+    public int Width { get; } = 15;
+    public int Height { get; } = 15;
+    public const int MaxSteps = 220;
+
+    public bool[,] Walls { get; private set; } = new bool[15, 15];
+    public int[,] VisitCounts { get; private set; } = new int[15, 15];
+    public List<(int X, int Y)> Gems { get; } = new();
+    public List<(int X, int Y)> Trail { get; } = new();
+
     public int AgentX { get; private set; }
     public int AgentY { get; private set; }
     public int AgentDir { get; private set; } // 0=Up, 1=Right, 2=Down, 3=Left
     public int ExitX { get; private set; }
     public int ExitY { get; private set; }
+
+    public int GemsCollected { get; private set; }
+    public int TotalGems { get; private set; }
 
     public MazeSplit CurrentSplit { get; set; } = MazeSplit.Training;
     public int CurrentMazeSeed { get; private set; }
@@ -42,7 +51,7 @@ public sealed class MazeEnvironment : IGameEnvironment
     private static readonly int[] Dx = { 0, 1, 0, -1 };
     private static readonly int[] Dy = { -1, 0, 1, 0 };
     private int _mazeCounter;
-    private int[,] _distToExit = new int[13, 13];
+    private int[,] _distToExit = new int[15, 15];
 
     public void Reset(int? seed = null)
     {
@@ -60,9 +69,18 @@ public sealed class MazeEnvironment : IGameEnvironment
         AgentDir = 1; // Right
         ExitX = Width - 2;
         ExitY = Height - 2;
+
         StepCount = 0;
+        GemsCollected = 0;
         CurrentScore = 0;
         IsEpisodeOver = false;
+
+        VisitCounts = new int[Width, Height];
+        VisitCounts[AgentX, AgentY] = 1;
+        Trail.Clear();
+        Trail.Add((AgentX, AgentY));
+
+        PopulateGems(CurrentMazeSeed);
         ComputeShortestPaths();
     }
 
@@ -106,7 +124,52 @@ public sealed class MazeEnvironment : IGameEnvironment
             }
         }
 
+        // Braid ~12% of internal walls to create alternate routes
+        for (int x = 2; x < Width - 2; x++)
+        {
+            for (int y = 2; y < Height - 2; y++)
+            {
+                if (!Walls[x, y]) continue;
+                bool horizCorridor = !Walls[x - 1, y] && !Walls[x + 1, y] && Walls[x, y - 1] && Walls[x, y + 1];
+                bool vertCorridor = Walls[x - 1, y] && Walls[x + 1, y] && !Walls[x, y - 1] && !Walls[x, y + 1];
+                if ((horizCorridor || vertCorridor) && rng.NextDouble() < 0.12)
+                {
+                    Walls[x, y] = false;
+                }
+            }
+        }
+
         Walls[Width - 2, Height - 2] = false;
+    }
+
+    private void PopulateGems(int seed)
+    {
+        var rng = new Random(seed ^ 0x5A17);
+        Gems.Clear();
+
+        var openCells = new List<(int X, int Y)>();
+        for (int x = 1; x < Width - 1; x++)
+        {
+            for (int y = 1; y < Height - 1; y++)
+            {
+                if (Walls[x, y]) continue;
+                if ((x <= 2 && y <= 2) || (x >= Width - 3 && y >= Height - 3)) continue;
+                openCells.Add((x, y));
+            }
+        }
+
+        for (int i = openCells.Count - 1; i > 0; i--)
+        {
+            int j = rng.Next(i + 1);
+            (openCells[i], openCells[j]) = (openCells[j], openCells[i]);
+        }
+
+        int gemTarget = Math.Min(3, openCells.Count);
+        for (int i = 0; i < gemTarget; i++)
+        {
+            Gems.Add(openCells[i]);
+        }
+        TotalGems = Gems.Count;
     }
 
     private void ComputeShortestPaths()
@@ -166,7 +229,6 @@ public sealed class MazeEnvironment : IGameEnvironment
 
     public float[]? GetOracleTarget()
     {
-        // Find which direction from (AgentX, AgentY) minimizes BFS distance to Exit
         int bestDir = AgentDir;
         int bestDist = int.MaxValue;
 
@@ -201,8 +263,23 @@ public sealed class MazeEnvironment : IGameEnvironment
             {
                 AgentX += Dx[AgentDir];
                 AgentY += Dy[AgentDir];
+                VisitCounts[AgentX, AgentY]++;
+                if (Trail.Count > 120) Trail.RemoveAt(0);
+                Trail.Add((AgentX, AgentY));
+
                 int newDist = _distToExit[AgentX, AgentY];
                 reward += newDist < prevDist ? 0.25f : -0.15f;
+
+                for (int i = Gems.Count - 1; i >= 0; i--)
+                {
+                    if (Gems[i].X == AgentX && Gems[i].Y == AgentY)
+                    {
+                        Gems.RemoveAt(i);
+                        GemsCollected++;
+                        reward += 1.5f;
+                        break;
+                    }
+                }
             }
             else
             {
@@ -221,8 +298,15 @@ public sealed class MazeEnvironment : IGameEnvironment
         if (AgentX == ExitX && AgentY == ExitY)
         {
             IsEpisodeOver = true;
-            CurrentScore = Math.Max(10.0, 100.0 - StepCount * 0.5);
-            return new StepOutcome(10f, true, true, CurrentScore);
+            CurrentScore = Math.Max(10.0, 100.0 - StepCount * 0.4 + GemsCollected * 10.0);
+            return new StepOutcome(10f + GemsCollected, true, true, CurrentScore);
+        }
+
+        if (StepCount >= MaxSteps)
+        {
+            IsEpisodeOver = true;
+            CurrentScore = GemsCollected * 10.0;
+            return new StepOutcome(-2.0f, true, false, CurrentScore);
         }
 
         return new StepOutcome(reward, false, false, CurrentScore);

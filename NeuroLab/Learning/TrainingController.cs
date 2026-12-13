@@ -29,9 +29,7 @@ public sealed class TrainingController
     private readonly EvaluationService _evaluation;
     private readonly Random _rng = new(42);
 
-    // Independent 103KNN networks & replay buffers for the 2 rival cars in NeuroRacer
-    private readonly Engine103KnnAdapter[] _racerRivalAdapters = { new(), new() };
-    private readonly ExperienceBuffer[] _racerRivalBuffers = { new(2048), new(2048) };
+    private readonly List<(float[] State, int Action, float Reward, float[]? Oracle, float[] PredOutputs)> _episodeTrajectory = new();
 
     private double _episodeReward;
     private double _episodeLossSum;
@@ -56,17 +54,9 @@ public sealed class TrainingController
         _evaluation = evaluation;
     }
 
-    public void InitializeRacerRivals(int inputDim, int[] hiddenLayers, int outputDim, CognitiveConfig config)
-    {
-        for (int i = 0; i < 2; i++)
-        {
-            _racerRivalAdapters[i].Initialize(inputDim, hiddenLayers, outputDim, config, seed: 207 + i * 104);
-            _racerRivalBuffers[i].Clear();
-        }
-    }
-
     public void ResetEpisodeAccumulators()
     {
+        _episodeTrajectory.Clear();
         _episodeReward = 0;
         _episodeLossSum = 0;
         _episodeLossCount = 0;
@@ -82,6 +72,38 @@ public sealed class TrainingController
         IGameEnvironment env,
         bool allowTraining)
     {
+        if (env is BattleRoyaleEnvironment br && !br.IsHeroAlive)
+        {
+            _adapter.ClearLastActivity();
+            StepOutcome dormantOutcome = env.Step(0);
+            var dormantPred = new AdapterPrediction(Array.Empty<float>(), -1, default, 0);
+            EpisodeMetric? dormantCompleted = null;
+
+            if (dormantOutcome.EpisodeEnded)
+            {
+                int nextEp = _evaluation.TotalEpisodes + 1;
+                double avgLoss = _episodeLossCount > 0 ? _episodeLossSum / _episodeLossCount : LastLoss;
+                double avgLat = _episodeSteps > 0 ? _episodeLatencySum / _episodeSteps : 0;
+                long avgSpikes = _episodeSteps > 0 ? _episodeSpikeSum / _episodeSteps : 0;
+
+                dormantCompleted = new EpisodeMetric(
+                    nextEp,
+                    dormantOutcome.Score,
+                    _episodeReward,
+                    dormantOutcome.IsSuccess ? 100.0 : 0.0,
+                    avgLoss,
+                    avgLat,
+                    avgSpikes,
+                    dormantOutcome.IsSuccess);
+
+                _evaluation.RecordEpisode(dormantCompleted);
+                ResetEpisodeAccumulators();
+                env.Reset();
+            }
+
+            return (dormantPred, dormantOutcome, dormantCompleted);
+        }
+
         float[] state = env.GetState();
         var pred = _adapter.Predict(state);
 
@@ -92,38 +114,7 @@ public sealed class TrainingController
         }
 
         float[]? oracle = Config.UseGuidedLearning ? env.GetOracleTarget() : null;
-        StepOutcome outcome;
-
-        if (env is RacerEnvironment racer && _racerRivalAdapters[0].IsInitialized && _racerRivalAdapters[1].IsInitialized)
-        {
-            float[] state1 = racer.GetStateForCar(1);
-            float[] state2 = racer.GetStateForCar(2);
-            var pred1 = _racerRivalAdapters[0].Predict(state1);
-            var pred2 = _racerRivalAdapters[1].Predict(state2);
-
-            int act1 = pred1.SelectedAction;
-            int act2 = pred2.SelectedAction;
-            if (allowTraining && Config.ExplorationRate > 0f)
-            {
-                if (_rng.NextDouble() < Config.ExplorationRate) act1 = _rng.Next(env.OutputDim);
-                if (_rng.NextDouble() < Config.ExplorationRate) act2 = _rng.Next(env.OutputDim);
-            }
-
-            float[]? oracle1 = Config.UseGuidedLearning ? racer.GetOracleTargetForCar(1) : null;
-            float[]? oracle2 = Config.UseGuidedLearning ? racer.GetOracleTargetForCar(2) : null;
-
-            outcome = racer.StepAll(action, act1, act2);
-
-            if (allowTraining)
-            {
-                TrainRivalRacer(0, state1, pred1, act1, racer.Cars[1].LastReward, oracle1, env.OutputDim);
-                TrainRivalRacer(1, state2, pred2, act2, racer.Cars[2].LastReward, oracle2, env.OutputDim);
-            }
-        }
-        else
-        {
-            outcome = env.Step(action);
-        }
+        StepOutcome outcome = env.Step(action);
 
         _episodeReward += outcome.Reward;
         _episodeLatencySum += pred.LatencyMs;
@@ -132,16 +123,12 @@ public sealed class TrainingController
 
         if (allowTraining)
         {
-            float[] target = RewardSystem.BuildTargetVector(
-                env.OutputDim,
-                pred.Outputs,
-                action,
-                outcome.Reward,
-                oracle,
-                Config.UseGuidedLearning ? Config.OracleWeight : 0f);
+            _episodeTrajectory.Add(((float[])state.Clone(), action, outcome.Reward, oracle, (float[])pred.Outputs.Clone()));
 
-            float priority = 1.0f + Math.Abs(outcome.Reward) * 0.5f;
-            _buffer.Add(state, action, outcome.Reward, target, priority);
+            if (_episodeTrajectory.Count >= 128 && !outcome.EpisodeEnded)
+            {
+                CommitTrajectoryReturns(env.OutputDim, gamma: 0.92f);
+            }
 
             if (_buffer.Count >= Math.Min(16, Config.BatchSize))
             {
@@ -156,6 +143,19 @@ public sealed class TrainingController
         EpisodeMetric? completed = null;
         if (outcome.EpisodeEnded)
         {
+            if (allowTraining && _episodeTrajectory.Count > 0)
+            {
+                CommitTrajectoryReturns(env.OutputDim, gamma: 0.92f);
+                for (int u = 0; u < 2 && _buffer.Count >= Math.Min(16, Config.BatchSize); u++)
+                {
+                    var (inputs, targets) = _buffer.SampleBatch(Config.BatchSize, _rng);
+                    float loss = _adapter.TrainBatch(inputs, targets, Config.LearningRate, Config.StdpRate);
+                    LastLoss = loss;
+                    _episodeLossSum += loss;
+                    _episodeLossCount++;
+                }
+            }
+
             int nextEp = _evaluation.TotalEpisodes + 1;
             double avgLoss = _episodeLossCount > 0 ? _episodeLossSum / _episodeLossCount : LastLoss;
             double avgLat = _episodeSteps > 0 ? _episodeLatencySum / _episodeSteps : pred.LatencyMs;
@@ -185,32 +185,29 @@ public sealed class TrainingController
         return (pred, outcome, completed);
     }
 
-    private void TrainRivalRacer(
-        int rivalIndex,
-        float[] state,
-        AdapterPrediction pred,
-        int action,
-        float reward,
-        float[]? oracle,
-        int outputDim)
+    private void CommitTrajectoryReturns(int outputDim, float gamma)
     {
-        float[] target = RewardSystem.BuildTargetVector(
-            outputDim,
-            pred.Outputs,
-            action,
-            reward,
-            oracle,
-            Config.UseGuidedLearning ? Config.OracleWeight : 0f);
+        float g = 0f;
+        float oracleWeight = Config.UseGuidedLearning ? Config.OracleWeight : 0f;
 
-        float priority = 1.0f + Math.Abs(reward) * 0.5f;
-        var buf = _racerRivalBuffers[rivalIndex];
-        buf.Add(state, action, reward, target, priority);
-
-        if (buf.Count >= Math.Min(16, Config.BatchSize))
+        for (int i = _episodeTrajectory.Count - 1; i >= 0; i--)
         {
-            var (inputs, targets) = buf.SampleBatch(Config.BatchSize, _rng);
-            _racerRivalAdapters[rivalIndex].TrainBatch(inputs, targets, Config.LearningRate, Config.StdpRate);
+            var step = _episodeTrajectory[i];
+            g = step.Reward + gamma * g;
+
+            float[] target = RewardSystem.BuildTargetVector(
+                outputDim,
+                step.PredOutputs,
+                step.Action,
+                g,
+                step.Oracle,
+                oracleWeight);
+
+            float priority = 1.0f + Math.Min(8.0f, Math.Abs(g) * 0.35f);
+            _buffer.Add(step.State, step.Action, g, target, priority);
         }
+
+        _episodeTrajectory.Clear();
     }
 
     /// <summary>
@@ -249,14 +246,14 @@ public sealed class TrainingController
                         break;
                     }
                 }
-                else if (env is not SurvivalEnvironment && env is not EcosystemEnvironment && env is not ConquestEnvironment && env is not TowerEnvironment && env is not ArenaEnvironment && env is not BattleRoyaleEnvironment && env is not InfiltratorEnvironment && safetySteps > 1200)
+                else if (env is not RacerEnvironment && env is not CatchEnvironment && env is not EcosystemEnvironment && env is not DroneEnvironment && env is not BattleRoyaleEnvironment && env is not InfiltratorEnvironment && safetySteps > 1200)
                 {
                     env.Reset();
                     ResetEpisodeAccumulators();
                     completed++;
                     safetySteps = 0;
                 }
-                else if ((env is SurvivalEnvironment || env is EcosystemEnvironment || env is ConquestEnvironment || env is TowerEnvironment || env is ArenaEnvironment || env is BattleRoyaleEnvironment || env is InfiltratorEnvironment) && safetySteps > 6000)
+                else if ((env is RacerEnvironment || env is CatchEnvironment || env is EcosystemEnvironment || env is DroneEnvironment || env is BattleRoyaleEnvironment || env is InfiltratorEnvironment) && safetySteps > 6000)
                 {
                     // Only cap headless batch training if an agent survives 6000+ steps
                     env.Reset();

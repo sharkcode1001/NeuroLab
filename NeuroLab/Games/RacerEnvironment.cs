@@ -20,27 +20,19 @@ public sealed class TrackHazardZone
     public bool IsBoost { get; init; } // true = Turbo Boost Pad, false = Oil Slick
 }
 
-public sealed class CollisionSpark
-{
-    public float X { get; init; }
-    public float Y { get; init; }
-    public int TicksLeft { get; set; }
-}
-
 public sealed class RacerCar
 {
     public int Id { get; init; }
-    public string Name { get; init; } = "";
+    public string Name { get; init; } = "103KNN Racer";
     public string ColorHex { get; init; } = "#22D3EE";
-    public bool IsAiAgent { get; init; }
+    public bool IsAiAgent { get; init; } = true;
     public float X { get; set; }
     public float Y { get; set; }
     public float Angle { get; set; }
+    public float AngularVel { get; set; }
     public float Speed { get; set; }
-    public float BumpVx { get; set; }
-    public float BumpVy { get; set; }
     public float[] RayDistances { get; } = new float[5];
-    public float RivalAheadSignal { get; set; }
+    public List<(float X, float Y, bool Boosting, bool Sliding)> Trail { get; } = new();
     public int LapsCompleted { get; set; }
     public int LastSegmentIndex { get; set; }
     public int MaxSegmentReached { get; set; }
@@ -55,33 +47,28 @@ public sealed class RacerCar
     public int CurrentLapStartStep { get; set; }
     public int BackwardSteps { get; set; }
     public float LastReward { get; set; }
-    public int Position { get; set; } = 1;
-    public int FinishOrder { get; set; }
-    public int TotalPoints { get; set; }
-    public int LastRacePoints { get; set; }
-    public double TotalRaceProgress => LapsCompleted + TrackProgress;
 }
 
 /// <summary>
-/// NeuroRacer: 3 independent 103KNN neural networks competing on a large circuit.
-/// Each lap is 1 episode: eliminated cars wait for the remaining cars to finish before all restart together.
-/// Includes Turbo Boost pads, Oil slicks, car-to-car collisions with sparks, and procedural tracks.
+/// NeuroRacer: Single-car autonomous racing controlled by 103KNN.
+/// Uses 5 forward/lateral raycast sensors + speed to navigate procedural circuits,
+/// turbo boost pads, and oil slicks.
 /// </summary>
 public sealed class RacerEnvironment : IGameEnvironment
 {
     public string Id => "racer";
     public string DisplayName => "NeuroRacer";
-    public string Description => "3 Redes 103KNN por vuelta: turbos, aceite, choques y pista procedural.";
-    public int InputDim => 7;
+    public string Description => "Autonomous 103KNN racer: 5 lidar rays, turbos, oil slicks, and procedural tracks.";
+    public NeuromorphicPackageKind PackageKind => NeuromorphicPackageKind.Tasks;
+    public int InputDim => 6;
     public int OutputDim => 4;
-    public string[] InputLabels => new[] { "Ray -60°", "Ray -30°", "Ray 0°", "Ray +30°", "Ray +60°", "Speed", "Rival" };
-    public string[] ActionLabels => new[] { "Acelerar", "Girar Izq", "Girar Der", "Frenar" };
+    public string[] InputLabels => new[] { "Ray -60°", "Ray -30°", "Ray 0°", "Ray +30°", "Ray +60°", "Speed" };
+    public string[] ActionLabels => new[] { "Accelerate", "Turn Left", "Turn Right", "Brake" };
 
-    public const float TrackHalfWidth = 0.062f;
-    public const float MaxRayDistance = 0.26f;
-    public const float MaxSpeed = 0.0110f;
-    public const float MinSpeed = 0.0028f;
-    public const float CarRadius = 0.015f;
+    public const float TrackHalfWidth = 0.048f;
+    public const float MaxRayDistance = 0.24f;
+    public const float MaxSpeed = 0.0135f;
+    public const float MinSpeed = 0.0032f;
 
     private static readonly float[] RayAnglesDeg = { -60f, -30f, 0f, 30f, 60f };
 
@@ -94,28 +81,19 @@ public sealed class RacerEnvironment : IGameEnvironment
     private readonly List<TrackHazardZone> _zones = new();
     public IReadOnlyList<TrackHazardZone> Zones => _zones;
 
-    private readonly List<CollisionSpark> _sparks = new();
-    public IReadOnlyList<CollisionSpark> Sparks => _sparks;
-
-    private readonly int[] _championshipPoints = new int[3];
-    private readonly int[] _lastRacePoints = new int[3];
-    private int _finishCounter;
-
-    // Convenience properties bound to Primary Car (Cars[0])
     public float CarX => _cars.Count > 0 ? _cars[0].X : 0.5f;
     public float CarY => _cars.Count > 0 ? _cars[0].Y : 0.5f;
     public float CarAngle => _cars.Count > 0 ? _cars[0].Angle : 0f;
     public float CarSpeed => _cars.Count > 0 ? _cars[0].Speed : 0f;
     public float[] LastRayDistances => _cars.Count > 0 ? _cars[0].RayDistances : new float[5];
 
-    public int LapsCompleted => _cars.Count > 0 ? _cars[0].LapsCompleted : 0;
+    public int LapsCompleted { get; private set; }
     public int BestLaps { get; private set; }
     public double TrackProgress => _cars.Count > 0 ? _cars[0].TrackProgress : 0.0;
-    public int LastLapSteps => _cars.Count > 0 ? _cars[0].LastLapSteps : 0;
+    public int LastLapSteps { get; private set; }
     public int BestLapSteps { get; private set; }
-    public int AiPosition => _cars.Count > 0 ? _cars[0].Position : 1;
     public bool LapJustCompleted { get; private set; }
-    public string LastLapSummary { get; private set; } = "Carrera en curso";
+    public string LastLapSummary { get; private set; } = "Race in progress";
 
     private RacerTrackPreset _trackPreset = RacerTrackPreset.Circuit;
     public RacerTrackPreset TrackPreset
@@ -132,7 +110,16 @@ public sealed class RacerEnvironment : IGameEnvironment
         }
     }
 
-    public double CurrentScore => LapsCompleted * 100.0 + TrackProgress * 100.0;
+    public double CurrentScore
+    {
+        get
+        {
+            if (_cars.Count == 0) return 0.0;
+            var car = _cars[0];
+            return car.FinishedLap ? 100.0 : Math.Min(85.0, car.TrackProgress * 85.0);
+        }
+    }
+
     public int StepCount { get; private set; }
     public bool IsEpisodeOver { get; private set; }
 
@@ -147,7 +134,7 @@ public sealed class RacerEnvironment : IGameEnvironment
     private void BuildTrack(RacerTrackPreset preset)
     {
         _waypoints.Clear();
-        int n = 112; // Large, smooth, high-resolution circuit
+        int n = 112;
 
         double a2 = 0.08 + _rng.NextDouble() * 0.06;
         double a3 = 0.06 + _rng.NextDouble() * 0.07;
@@ -177,7 +164,7 @@ public sealed class RacerEnvironment : IGameEnvironment
                     y = 0.5 + (0.30 + a3 * Math.Sin(2 * t + p3) + a4 * Math.Cos(4 * t + p2)) * Math.Sin(t);
                     break;
 
-                default: // Circuit (Large Grand Prix layout)
+                default: // Circuit
                     x = 0.5 + (0.32 + 0.10 * Math.Sin(2 * t) + 0.04 * Math.Cos(4 * t)) * Math.Cos(t);
                     y = 0.5 + (0.32 + 0.09 * Math.Cos(3 * t) + 0.04 * Math.Sin(5 * t)) * Math.Sin(t);
                     break;
@@ -195,7 +182,6 @@ public sealed class RacerEnvironment : IGameEnvironment
         int count = _waypoints.Count;
         if (count < 20) return;
 
-        // 4 Turbo Boost Pads + 3 Oil Slicks distributed around the circuit
         int[] boostSegs = { count / 6, count * 2 / 5, count * 3 / 5, count * 5 / 6 };
         foreach (int seg in boostSegs)
         {
@@ -236,50 +222,31 @@ public sealed class RacerEnvironment : IGameEnvironment
             BuildTrack(_trackPreset);
 
         _cars.Clear();
-        _sparks.Clear();
-        _finishCounter = 0;
         int count = _waypoints.Count;
+        int startSeg = 1 % count;
+        var p0 = _waypoints[startSeg];
+        var p1 = _waypoints[(startSeg + 1) % count];
+        float ang = MathF.Atan2(p1.Y - p0.Y, p1.X - p0.X);
 
-        // Staggered 3-car starting grid just after segment 0 (so all start at ~1-3% progress, never 98%)
-        var specs = new[]
+        _cars.Add(new RacerCar
         {
-            (Id: 0, Name: "Red #1 (Cyan)", Color: "#22D3EE", IsAi: true,  SegOffset: 2, LatOffset: -0.020f),
-            (Id: 1, Name: "Red #2 (Rojo)", Color: "#F43F5E", IsAi: false, SegOffset: 1, LatOffset:  0.020f),
-            (Id: 2, Name: "Red #3 (Ámbar)", Color: "#F59E0B", IsAi: false, SegOffset: 0, LatOffset: -0.015f)
-        };
-
-        foreach (var s in specs)
-        {
-            int seg = s.SegOffset % count;
-            var p0 = _waypoints[seg];
-            var p1 = _waypoints[(seg + 1) % count];
-            float ang = MathF.Atan2(p1.Y - p0.Y, p1.X - p0.X);
-            float perpX = -MathF.Sin(ang);
-            float perpY = MathF.Cos(ang);
-
-            _cars.Add(new RacerCar
-            {
-                Id = s.Id,
-                Name = s.Name,
-                ColorHex = s.Color,
-                IsAiAgent = s.IsAi,
-                X = p0.X + perpX * s.LatOffset,
-                Y = p0.Y + perpY * s.LatOffset,
-                Angle = ang,
-                Speed = 0.0055f,
-                LastSegmentIndex = seg,
-                MaxSegmentReached = 0,
-                TrackProgress = 0.0,
-                Position = s.Id + 1,
-                TotalPoints = _championshipPoints[s.Id],
-                LastRacePoints = _lastRacePoints[s.Id]
-            });
-        }
+            Id = 0,
+            Name = "103KNN Racer",
+            ColorHex = "#22D3EE",
+            IsAiAgent = true,
+            X = p0.X,
+            Y = p0.Y,
+            Angle = ang,
+            Speed = 0.0055f,
+            LastSegmentIndex = startSeg,
+            MaxSegmentReached = 0,
+            TrackProgress = 0.0
+        });
 
         StepCount = 0;
         LapJustCompleted = false;
         IsEpisodeOver = false;
-        foreach (var c in _cars) UpdateRaysForCar(c);
+        UpdateRaysForCar(_cars[0]);
     }
 
     private (float Dist, int SegIdx) DistanceToTrack(float px, float py)
@@ -313,9 +280,9 @@ public sealed class RacerEnvironment : IGameEnvironment
         return (MathF.Sqrt(minDistSq), bestSeg);
     }
 
-    private (float Dist, bool HitRival) CastRayForCar(RacerCar car, float angleRad)
+    private float CastRayForCar(RacerCar car, float angleRad)
     {
-        const int steps = 20;
+        const int steps = 26;
         float stepSize = MaxRayDistance / steps;
         float cos = MathF.Cos(angleRad);
         float sin = MathF.Sin(angleRad);
@@ -326,45 +293,28 @@ public sealed class RacerEnvironment : IGameEnvironment
             float rx = car.X + cos * d;
             float ry = car.Y + sin * d;
             if (rx < 0.01f || rx > 0.99f || ry < 0.01f || ry > 0.99f)
-                return (d, false);
+                return d;
+
             var (trackDist, _) = DistanceToTrack(rx, ry);
             if (trackDist > TrackHalfWidth)
-                return (d, false);
-
-            foreach (var other in _cars)
-            {
-                if (other.Id == car.Id || other.IsEliminated) continue;
-                float dx = rx - other.X;
-                float dy = ry - other.Y;
-                if (dx * dx + dy * dy <= CarRadius * CarRadius)
-                    return (d, true);
-            }
+                return d;
         }
-        return (MaxRayDistance, false);
+        return MaxRayDistance;
     }
 
     private void UpdateRaysForCar(RacerCar car)
     {
-        float rivalSig = 0f;
         for (int i = 0; i < RayAnglesDeg.Length; i++)
         {
             float rad = car.Angle + RayAnglesDeg[i] * (MathF.PI / 180f);
-            var (dist, hitRival) = CastRayForCar(car, rad);
-            car.RayDistances[i] = dist;
-            if (hitRival)
-            {
-                float prox = 1f - Math.Clamp(dist / MaxRayDistance, 0f, 1f);
-                if (prox > rivalSig) rivalSig = prox;
-            }
+            car.RayDistances[i] = CastRayForCar(car, rad);
         }
-        car.RivalAheadSignal = rivalSig;
     }
 
-    public float[] GetState() => GetStateForCar(0);
-
-    public float[] GetStateForCar(int carIndex)
+    public float[] GetState()
     {
-        var car = _cars[carIndex];
+        if (_cars.Count == 0) return new float[InputDim];
+        var car = _cars[0];
         UpdateRaysForCar(car);
         return new[]
         {
@@ -373,16 +323,14 @@ public sealed class RacerEnvironment : IGameEnvironment
             Math.Clamp(car.RayDistances[2] / MaxRayDistance, 0f, 1f),
             Math.Clamp(car.RayDistances[3] / MaxRayDistance, 0f, 1f),
             Math.Clamp(car.RayDistances[4] / MaxRayDistance, 0f, 1f),
-            Math.Clamp(car.Speed / MaxSpeed, 0f, 1f),
-            car.RivalAheadSignal
+            Math.Clamp(car.Speed / MaxSpeed, 0f, 1f)
         };
     }
 
-    public float[]? GetOracleTarget() => GetOracleTargetForCar(0);
-
-    public float[]? GetOracleTargetForCar(int carIndex)
+    public float[]? GetOracleTarget()
     {
-        var car = _cars[carIndex];
+        if (_cars.Count == 0) return null;
+        var car = _cars[0];
         if (car.IsEliminated || car.FinishedLap)
             return new[] { 0f, 0f, 0f, 1f };
 
@@ -394,7 +342,7 @@ public sealed class RacerEnvironment : IGameEnvironment
         if (diff < -0.13f) return new[] { 0f, 1f, 0f, 0f }; // Turn Left
         if (diff > 0.13f) return new[] { 0f, 0f, 1f, 0f };  // Turn Right
         if (car.RayDistances[2] < MaxRayDistance * 0.42f && car.Speed > MinSpeed * 2f)
-            return new[] { 0f, 0f, 0f, 1f };                // Brake before tight turn / car
+            return new[] { 0f, 0f, 0f, 1f };                // Brake before tight corner
         return new[] { 1f, 0f, 0f, 0f };                    // Accelerate straight
     }
 
@@ -409,7 +357,8 @@ public sealed class RacerEnvironment : IGameEnvironment
     {
         if (car.IsEliminated || car.FinishedLap) return;
 
-        float turnRate = car.OilTicks > 0 ? 0.055f : 0.11f;
+        float turnImpulse = car.OilTicks > 0 ? 0.036f : 0.068f;
+        float angularDamping = car.OilTicks > 0 ? 0.84f : 0.50f;
         float topSpeed = car.BoostTicks > 0 ? MaxSpeed * 1.45f : (car.OilTicks > 0 ? MaxSpeed * 0.65f : MaxSpeed);
 
         switch (action)
@@ -418,15 +367,19 @@ public sealed class RacerEnvironment : IGameEnvironment
                 car.Speed = Math.Min(topSpeed, car.Speed + 0.0011f);
                 break;
             case 1:
-                car.Angle -= turnRate;
+                car.AngularVel -= turnImpulse;
                 break;
             case 2:
-                car.Angle += turnRate;
+                car.AngularVel += turnImpulse;
                 break;
             case 3:
                 car.Speed = Math.Max(MinSpeed, car.Speed - 0.0016f);
                 break;
         }
+
+        car.AngularVel = Math.Clamp(car.AngularVel, -0.14f, 0.14f);
+        car.Angle += car.AngularVel;
+        car.AngularVel *= angularDamping;
 
         if (car.BoostTicks > 0)
         {
@@ -439,10 +392,11 @@ public sealed class RacerEnvironment : IGameEnvironment
             car.Speed = Math.Min(car.Speed, MaxSpeed * 0.65f);
         }
 
-        car.X += MathF.Cos(car.Angle) * car.Speed + car.BumpVx;
-        car.Y += MathF.Sin(car.Angle) * car.Speed + car.BumpVy;
-        car.BumpVx *= 0.80f;
-        car.BumpVy *= 0.80f;
+        if (car.Trail.Count >= 18) car.Trail.RemoveAt(0);
+        car.Trail.Add((car.X, car.Y, car.BoostTicks > 0, car.OilTicks > 0 || MathF.Abs(car.AngularVel) > 0.075f));
+
+        car.X += MathF.Cos(car.Angle) * car.Speed;
+        car.Y += MathF.Sin(car.Angle) * car.Speed;
     }
 
     private void UpdateCarLapProgress(RacerCar car, int segIdx, int count, ref float reward)
@@ -451,184 +405,93 @@ public sealed class RacerEnvironment : IGameEnvironment
         if (deltaSeg > 0 && deltaSeg < count / 2)
         {
             car.BackwardSteps = 0;
-            reward += 0.35f;
+            reward += 0.30f + 0.35f * ((float)segIdx / count);
             if (StepCount > 45 &&
                 car.LastSegmentIndex > count * 0.80 &&
                 segIdx < count * 0.20 &&
                 car.MaxSegmentReached > count * 0.80)
             {
-                car.LapsCompleted++;
+                LapsCompleted++;
+                car.LapsCompleted = LapsCompleted;
                 car.FinishedLap = true;
-                car.FinishOrder = ++_finishCounter;
-                car.LastLapSteps = StepCount - car.CurrentLapStartStep;
+                LastLapSteps = StepCount - car.CurrentLapStartStep;
+                car.LastLapSteps = LastLapSteps;
                 car.CurrentLapStartStep = StepCount;
-                if (car.BestLapSteps == 0 || car.LastLapSteps < car.BestLapSteps)
-                    car.BestLapSteps = car.LastLapSteps;
+                if (LapsCompleted > BestLaps) BestLaps = LapsCompleted;
+                if (BestLapSteps == 0 || LastLapSteps < BestLapSteps)
+                    BestLapSteps = LastLapSteps;
+
                 reward += 15f;
-
-                if (car.IsAiAgent)
-                {
-                    if (car.LapsCompleted > BestLaps) BestLaps = car.LapsCompleted;
-                    if (BestLapSteps == 0 || car.LastLapSteps < BestLapSteps)
-                        BestLapSteps = car.LastLapSteps;
-                }
-
                 LapJustCompleted = true;
-                LastLapSummary = $"🏁 {car.Name} cruzó la meta en {car.LastLapSteps} pasos!";
+                LastLapSummary = $"🏁 Finished lap in {LastLapSteps} steps!";
             }
             if (segIdx > car.MaxSegmentReached) car.MaxSegmentReached = segIdx;
             car.LastSegmentIndex = segIdx;
         }
         else if (deltaSeg > count / 2)
         {
-            // Strong penalty for driving backward on the track
             car.BackwardSteps++;
             reward -= 2.5f;
             if (car.BackwardSteps >= 10)
             {
                 car.IsEliminated = true;
                 car.Speed = 0f;
-                reward = -10f;
+                reward = -10.0f + 8.5f * (float)car.TrackProgress;
             }
         }
 
         car.TrackProgress = car.FinishedLap ? 1.0 : (double)car.MaxSegmentReached / count;
     }
 
-    public StepOutcome Step(int action) => StepAll(action, 0, 0);
-
-    public StepOutcome StepAll(int action0, int action1, int action2)
+    public StepOutcome Step(int action)
     {
         StepCount++;
         LapJustCompleted = false;
 
-        // Age collision sparks
-        for (int s = _sparks.Count - 1; s >= 0; s--)
-        {
-            _sparks[s].TicksLeft--;
-            if (_sparks[s].TicksLeft <= 0) _sparks.RemoveAt(s);
-        }
+        var car = _cars[0];
+        if (car.IsEliminated || car.FinishedLap)
+            return new StepOutcome(car.LastReward, true, car.FinishedLap, CurrentScore);
 
-        int[] actions = { action0, action1, action2 };
-        for (int i = 0; i < _cars.Count; i++)
-        {
-            ApplyCarAction(_cars[i], actions[i]);
-        }
+        ApplyCarAction(car, action);
 
-        // Car-to-Car Collision & Bump-Off-Track Physics
-        const float minCarDist = CarRadius * 2f;
-        for (int i = 0; i < _cars.Count; i++)
+        foreach (var z in _zones)
         {
-            for (int j = i + 1; j < _cars.Count; j++)
+            float dx = car.X - z.X;
+            float dy = car.Y - z.Y;
+            if (dx * dx + dy * dy <= z.Radius * z.Radius)
             {
-                var a = _cars[i];
-                var b = _cars[j];
-                if (a.IsEliminated || b.IsEliminated || a.FinishedLap || b.FinishedLap) continue;
-
-                float dx = b.X - a.X;
-                float dy = b.Y - a.Y;
-                float distSq = dx * dx + dy * dy;
-                if (distSq < minCarDist * minCarDist && distSq > 1e-8f)
-                {
-                    float dist = MathF.Sqrt(distSq);
-                    float nx = dx / dist;
-                    float ny = dy / dist;
-                    float overlap = (minCarDist - dist) * 0.55f;
-
-                    a.X -= nx * overlap;
-                    a.Y -= ny * overlap;
-                    b.X += nx * overlap;
-                    b.Y += ny * overlap;
-
-                    const float bumpImpulse = 0.0095f;
-                    a.BumpVx -= nx * bumpImpulse;
-                    a.BumpVy -= ny * bumpImpulse;
-                    b.BumpVx += nx * bumpImpulse;
-                    b.BumpVy += ny * bumpImpulse;
-
-                    a.Speed *= 0.92f;
-                    b.Speed *= 0.92f;
-
-                    _sparks.Add(new CollisionSpark
-                    {
-                        X = (a.X + b.X) * 0.5f,
-                        Y = (a.Y + b.Y) * 0.5f,
-                        TicksLeft = 10
-                    });
-                }
+                if (z.IsBoost) car.BoostTicks = 18;
+                else car.OilTicks = 16;
             }
         }
 
-        int count = _waypoints.Count;
-        int activeCars = 0;
+        UpdateRaysForCar(car);
+        var (distFromCenter, segIdx) = DistanceToTrack(car.X, car.Y);
 
-        for (int i = 0; i < _cars.Count; i++)
+        if (distFromCenter > TrackHalfWidth || car.X < 0.01f || car.X > 0.99f || car.Y < 0.01f || car.Y > 0.99f)
         {
-            var car = _cars[i];
-            if (car.IsEliminated || car.FinishedLap) continue;
-
-            // Check Boost & Oil Zones (physical speed/steering effects only, no direct reward bonus)
-            foreach (var z in _zones)
-            {
-                float dx = car.X - z.X;
-                float dy = car.Y - z.Y;
-                if (dx * dx + dy * dy <= z.Radius * z.Radius)
-                {
-                    if (z.IsBoost) car.BoostTicks = 18;
-                    else car.OilTicks = 16;
-                }
-            }
-
-            var (distFromCenter, segIdx) = DistanceToTrack(car.X, car.Y);
-
-            if (distFromCenter > TrackHalfWidth || car.X < 0.01f || car.X > 0.99f || car.Y < 0.01f || car.Y > 0.99f)
-            {
-                // Off-track: eliminate ONLY this car for the current lap/episode; it waits for the rest!
-                car.IsEliminated = true;
-                car.Speed = 0f;
-                car.OffTrackCount++;
-                car.LastReward = -10f;
-            }
-            else
-            {
-                float reward = 0.05f + 0.15f * (car.Speed / MaxSpeed);
-                UpdateCarLapProgress(car, segIdx, count, ref reward);
-                car.LastReward = reward;
-            }
-
-            if (!car.IsEliminated && !car.FinishedLap)
-                activeCars++;
-
-            UpdateRaysForCar(car);
-        }
-
-        // Compute race standings (1st, 2nd, 3rd)
-        for (int i = 0; i < _cars.Count; i++)
-        {
-            int pos = 1;
-            for (int j = 0; j < _cars.Count; j++)
-            {
-                if (i != j && _cars[j].TotalRaceProgress > _cars[i].TotalRaceProgress)
-                    pos++;
-            }
-            _cars[i].Position = pos;
-        }
-
-        // Each lap is 1 episode: episode ends ONLY when all 3 cars have finished the lap or been eliminated!
-        if (activeCars == 0 || StepCount >= 1800)
-        {
-            foreach (var car in _cars)
-            {
-                int pts = car.FinishedLap ? (car.FinishOrder switch { 1 => 10, 2 => 6, _ => 3 }) : 0;
-                _lastRacePoints[car.Id] = pts;
-                _championshipPoints[car.Id] += pts;
-                car.LastRacePoints = pts;
-                car.TotalPoints = _championshipPoints[car.Id];
-            }
+            car.IsEliminated = true;
+            car.Speed = 0f;
+            car.OffTrackCount++;
+            car.LastReward = -10.0f + 8.5f * (float)car.TrackProgress;
             IsEpisodeOver = true;
-            return new StepOutcome(_cars[0].LastReward, true, _cars[0].FinishedLap, CurrentScore);
+            return new StepOutcome(car.LastReward, true, false, CurrentScore);
         }
 
-        return new StepOutcome(_cars[0].LastReward, false, _cars[0].FinishedLap, CurrentScore);
+        // Pure progress & speed reward (let discounted return G_t learn cornering naturally)
+        float reward = -0.02f + 0.14f * (car.Speed / MaxSpeed);
+        if (distFromCenter > TrackHalfWidth * 0.78f)
+            reward -= 0.18f;
+
+        UpdateCarLapProgress(car, segIdx, _waypoints.Count, ref reward);
+        car.LastReward = reward;
+
+        if (car.FinishedLap || car.IsEliminated || StepCount >= 1800)
+        {
+            IsEpisodeOver = true;
+            return new StepOutcome(car.LastReward, true, car.FinishedLap, CurrentScore);
+        }
+
+        return new StepOutcome(car.LastReward, false, false, CurrentScore);
     }
 }

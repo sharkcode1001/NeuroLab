@@ -3,10 +3,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:NeuroLab.Views.Controls"
         Title="103KNN NeuroLab — Neural Learning Experiments"
+        Icon="Assets/neurolab.ico"
         Height="820" Width="1360" MinHeight="700" MinWidth="1120"
         Background="{StaticResource BgDeep}"
         Foreground="{StaticResource TextPrimary}"
         WindowStartupLocation="CenterScreen"
+        WindowState="Maximized"
         PreviewKeyDown="Window_PreviewKeyDown"
         PreviewKeyUp="Window_PreviewKeyUp">
 
@@ -32,11 +34,17 @@
                     </Border>
                     <StackPanel>
                         <TextBlock Text="103KNN NeuroLab" FontSize="19" FontWeight="Bold" Foreground="{StaticResource TextPrimary}"/>
-                        <TextBlock Text="NEURAL LEARNING EXPERIMENTS" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource AccentCyan}"/>
+                        <TextBlock Text="EXPERIMENTAL TESTBED • ENVIRONMENTS SUBJECT TO CHANGE" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource AccentCyan}"/>
                     </StackPanel>
                     <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="12" Padding="10,4" Margin="18,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="Bold" Foreground="#34D399"/>
                     </Border>
+                    <Button x:Name="RecordGifButton"
+                            Click="RecordGifButton_Click"
+                            Content="⏺ Record GIF"
+                            Style="{StaticResource NeuroButton}"
+                            Padding="10,5" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center"
+                            ToolTip="Start or stop recording an animated GIF of the NeuroLab window (8 FPS, 1280px, max 15s)"/>
                 </StackPanel>
 
                 <!-- KPI CARDS -->
@@ -49,7 +57,7 @@
                     </Border>
                     <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14,6" Margin="6,0">
                         <StackPanel>
-                            <TextBlock Text="SUCCESS RATE (MÓVIL | GLOBAL)" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
+                            <TextBlock Text="SUCCESS RATE (ROLLING | GLOBAL)" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{Binding SuccessRateText}" FontSize="17" FontWeight="Bold" Foreground="{StaticResource AccentCyan}" ToolTip="Rolling success rate (20-episode window)"/>
                                 <TextBlock Text=" | " FontSize="14" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
@@ -119,37 +127,37 @@
 
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8">
                         <StackPanel>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="pong" Style="{StaticResource NeuroButton}" Margin="0,0,0,4" Padding="8,5" HorizontalContentAlignment="Left">
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="pong" Tag="{Binding IsPongSelected}" Style="{StaticResource ExperimentButton}">
                                 <TextBlock Text="🏓 NeuroPong" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="snake" Style="{StaticResource NeuroButton}" Margin="0,0,0,4" Padding="8,5" HorizontalContentAlignment="Left">
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="snake" Tag="{Binding IsSnakeSelected}" Style="{StaticResource ExperimentButton}">
                                 <TextBlock Text="🐍 NeuroSnake" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="maze" Style="{StaticResource NeuroButton}" Margin="0,0,0,4" Padding="8,5" HorizontalContentAlignment="Left">
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="maze" Tag="{Binding IsMazeSelected}" Style="{StaticResource ExperimentButton}">
                                 <TextBlock Text="🧭 NeuroMaze" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="racer" Style="{StaticResource NeuroButton}" Margin="0,0,0,4" Padding="8,5" HorizontalContentAlignment="Left">
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="racer" Tag="{Binding IsRacerSelected}" Style="{StaticResource ExperimentButton}">
                                 <TextBlock Text="🏎️ NeuroRacer" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="survival" Style="{StaticResource NeuroButton}" Margin="0,0,0,4" Padding="8,5" HorizontalContentAlignment="Left">
-                                <TextBlock Text="🛡️ NeuroSurvival" FontSize="12.5" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="catch" Tag="{Binding IsCatchSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🎯 NeuroCatch" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="ecosystem" Style="{StaticResource NeuroButton}" Margin="0,0,0,4" Padding="8,5" HorizontalContentAlignment="Left">
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="ecosystem" Tag="{Binding IsEcosystemSelected}" Style="{StaticResource ExperimentButton}">
                                 <TextBlock Text="🧬 NeuroEcosystem" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="conquest" Style="{StaticResource NeuroButton}" Margin="0,0,0,4" Padding="8,5" HorizontalContentAlignment="Left">
-                                <TextBlock Text="⬡ NeuroConquest" FontSize="12.5" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="dodge" Tag="{Binding IsDodgeSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="⚡ NeuroDodge" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="tower" Style="{StaticResource NeuroButton}" Margin="0,0,0,4" Padding="8,5" HorizontalContentAlignment="Left">
-                                <TextBlock Text="🏰 NeuroTower" FontSize="12.5" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="drone" Tag="{Binding IsDroneSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🛸 NeuroDrone" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="arena" Style="{StaticResource NeuroButton}" Margin="0,0,0,4" Padding="8,5" HorizontalContentAlignment="Left">
-                                <TextBlock Text="⚔️ NeuroArena" FontSize="12.5" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="lander" Tag="{Binding IsLanderSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🚀 NeuroLander" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="royale" Style="{StaticResource NeuroButton}" Margin="0,0,0,4" Padding="8,5" HorizontalContentAlignment="Left">
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="royale" Tag="{Binding IsRoyaleSelected}" Style="{StaticResource ExperimentButton}">
                                 <TextBlock Text="🤖 NeuroRoyale (30)" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="infiltrator" Style="{StaticResource NeuroButton}" Margin="0,0,0,2" Padding="8,5" HorizontalContentAlignment="Left">
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="infiltrator" Tag="{Binding IsInfiltratorSelected}" Style="{StaticResource ExperimentButton}" Margin="0,0,0,2">
                                 <TextBlock Text="🕵️ NeuroInfiltrator" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
                         </StackPanel>
@@ -193,7 +201,7 @@
                                 </Style>
                             </TabControl.Resources>
 
-                            <!-- TAB 1: LOTES & VELOCIDAD -->
+                            <!-- TAB 1: BATCHES & SPEED -->
                             <TabItem Header="⚡ Batches">
                                 <StackPanel Margin="0,6,0,0">
                                     <!-- Live Execution & Speed Row -->
@@ -246,7 +254,7 @@
                                 </StackPanel>
                             </TabItem>
 
-                            <!-- TAB 2: RÉGIMEN SNN -->
+                            <!-- TAB 2: SNN REGIME -->
                             <TabItem Header="🧠 Regime">
                                 <StackPanel Margin="0,6,0,0">
                                     <CheckBox Content="Live Training (STDP + Replay)" IsChecked="{Binding IsTrainingLive}" Foreground="{StaticResource TextPrimary}" FontSize="10.5" Margin="0,1,0,2"/>
@@ -266,7 +274,7 @@
                                 </StackPanel>
                             </TabItem>
 
-                            <!-- TAB 3: MEMORIA & AJUSTES -->
+                            <!-- TAB 3: MEMORY & SETTINGS -->
                             <TabItem Header="⚙️ Memory">
                                 <StackPanel Margin="0,6,0,0">
                                     <DockPanel Margin="0,0,0,3">
@@ -276,9 +284,9 @@
                                     <Button Content="🧹 Clear Buffer" Command="{Binding ClearBufferCommand}" Style="{StaticResource NeuroButton}" Padding="4,3" Margin="0,0,0,4"/>
 
                                     <Button Content="📊 Reset Metrics" Command="{Binding ResetMetricsCommand}" Style="{StaticResource NeuroButton}" Padding="4,3" Margin="0,0,0,4"
-                                            ToolTip="Limpia gráficos y contadores sin reiniciar los pesos aprendidos"/>
+                                            ToolTip="Clears charts and counters without resetting learned weights"/>
 
-                                    <Button Content="🧠 Reiniciar Cerebro" Command="{Binding ResetBrainCommand}" Style="{StaticResource DangerButton}" Padding="4,3" Margin="0,0,0,1"/>
+                                    <Button Content="🧠 Reset Brain" Command="{Binding ResetBrainCommand}" Style="{StaticResource DangerButton}" Padding="4,3" Margin="0,0,0,1"/>
                                 </StackPanel>
                             </TabItem>
                         </TabControl>
@@ -357,9 +365,9 @@
                                 <TextBlock Text="3 Cars (Cyan: AI | Red &amp; Amber: Rivals)  |  Collisions &amp; Boosts  |  Ray Sensors" Foreground="{StaticResource TextMuted}" FontSize="11.5" VerticalAlignment="Center"/>
                             </StackPanel>
 
-                            <!-- Survival Controls -->
-                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsSurvivalSelected, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Green: Food/Shelter  |  Amber: Energy/Patrol  |  Cyan: Ammo  |  Red: Aggressive  |  Violet: Fleeing  (No time reset!)"
+                            <!-- Catch Controls -->
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsCatchSelected, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Actions: Move Left, Stay, Move Right  |  Green Orb (+15), Amber Star (+25), Red Bomb (-30 &amp; -1 Life)"
                                            Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/>
                             </StackPanel>
 
@@ -369,27 +377,29 @@
                                            Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/>
                             </StackPanel>
 
-                            <!-- Conquest Controls -->
-                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsConquestSelected, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Blue (103KNN) vs Red (Rival)  |  Actions: Expand (12g), Attack (18g), Mine (+4/turn, 20g), Fortify (15g)"
+                            <!-- Dodge Controls -->
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsDodgeSelected, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Actions: Stay, Up, Down, Left, Right  |  Collect emerald orbs (+15) &amp; dodge incoming plasma bolts"
                                            Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/>
                             </StackPanel>
 
-                            <!-- Tower Controls -->
-                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsTowerSelected, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Towers: Arcane (50g)  |  Cannon AoE (75g)  |  Frost (60g)  |  Tesla Chain (85g)  |  Sniper (90g)  |  Upgrades L1-L5"
+                            <!-- Drone Controls -->
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsDroneSelected, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Actions: Thrust Up, Hover, Drop  |  Weave through scrolling laser gates without hitting walls"
                                            Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/>
                             </StackPanel>
 
-                            <!-- Arena Controls -->
-                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsArenaSelected, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Elements: Pyro &gt; Terra &gt; Volt &gt; Aqua &gt; Pyro  |  Auto-Evolution (Stage 1→3) &amp; 4-Match Tournaments"
+                            <!-- Lander Controls -->
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsLanderSelected, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Actions: Coast, Main Thrust, Thrust Left/Right  |  Soft touchdown: on green pad, |Vy| ≤ 0.17, |Vx| ≤ 0.14"
                                            Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/>
                             </StackPanel>
 
                             <!-- Royale Controls -->
                             <StackPanel Orientation="Horizontal" Visibility="{Binding IsRoyaleSelected, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="30 Independent 103KNN Brains  |  Shrinking Storm Zone  |  Loot: Amber=Weapon, Cyan=Shield, Green=Medkit"
+                                <CheckBox Content="All 30 Bots Use 103KNN (off = 1 103KNN vs 29 Rivals)" IsChecked="{Binding RoyaleAllNeuralNets}"
+                                          Foreground="{StaticResource TextPrimary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                <TextBlock Text="Shrinking Storm  |  Loot: Amber=Weapon, Cyan=Shield, Green=Medkit"
                                            Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/>
                             </StackPanel>
 
@@ -400,7 +410,10 @@
                                           VerticalAlignment="Center" Margin="0,0,14,0"/>
                                 <TextBlock Text="Cameras:" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                 <ComboBox Width="56" ItemsSource="{Binding InfiltratorCameraOptions}" SelectedItem="{Binding InfiltratorCameraCount}"
-                                          VerticalAlignment="Center" Margin="0,0,16,0"/>
+                                          VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                <TextBlock Text="Max Steps:" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <ComboBox Width="88" ItemsSource="{Binding InfiltratorStepLimitOptions}" SelectedItem="{Binding InfiltratorStepLimit}"
+                                          VerticalAlignment="Center" Margin="0,0,14,0"/>
                                 <TextBlock Text="Cones &amp; Rings: Instant Detection  |  Use Pillars as Cover"
                                            Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/>
                             </StackPanel>
@@ -467,7 +480,7 @@
                             </Grid.RowDefinitions>
 
                             <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,0,6,6">
-                                <TextBlock Text="Hidden Layers (ej: 64, 32, 16)" FontSize="10" Foreground="{StaticResource TextMuted}"/>
+                                <TextBlock Text="Hidden Layers (e.g. 64, 32, 16)" FontSize="10" Foreground="{StaticResource TextMuted}"/>
                                 <TextBox Text="{Binding HiddenLayersText, UpdateSourceTrigger=PropertyChanged}" Background="#1E293B" Foreground="#F1F5F9" BorderBrush="#334155" Padding="5,2"/>
                             </StackPanel>
                             <StackPanel Grid.Row="0" Grid.Column="2" Margin="3,0,0,6">
