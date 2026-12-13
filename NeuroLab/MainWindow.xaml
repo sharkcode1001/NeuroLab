@@ -397,7 +397,10 @@
 
                             <!-- Royale Controls -->
                             <StackPanel Orientation="Horizontal" Visibility="{Binding IsRoyaleSelected, Converter={StaticResource BoolToVis}}">
-                                <CheckBox Content="All 30 Bots Use 103KNN (off = 1 103KNN vs 29 Rivals)" IsChecked="{Binding RoyaleAllNeuralNets}"
+                                <TextBlock Text="Bots:" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <ComboBox Width="56" ItemsSource="{Binding RoyaleBotCountOptions}" SelectedItem="{Binding RoyaleBotCount}"
+                                          VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                <CheckBox Content="All Bots Use 103KNN (off = 1 103KNN vs Rivals)" IsChecked="{Binding RoyaleAllNeuralNets}"
                                           Foreground="{StaticResource TextPrimary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,14,0"/>
                                 <TextBlock Text="Shrinking Storm  |  Loot: Amber=Weapon, Cyan=Shield, Green=Medkit"
                                            Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/>

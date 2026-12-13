@@ -296,6 +296,23 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public int[] RoyaleBotCountOptions { get; } = { 5, 10, 15, 20, 25, 30 };
+
+    public int RoyaleBotCount
+    {
+        get => _royale.ActiveBotCount;
+        set
+        {
+            if (_royale.ActiveBotCount != value)
+            {
+                _royale.SetActiveBotCount(value);
+                OnPropertyChanged();
+                RefreshKpis(_evaluation.RollingLatencyMs, 0);
+                VisualsUpdated?.Invoke();
+            }
+        }
+    }
+
     public bool RoyaleAllNeuralNets
     {
         get => _royale.AllBotsUseNeuralNet;
@@ -727,7 +744,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             DodgeEnvironment dg => $"Orbs: {dg.OrbsCollected} (Best: {dg.BestOrbs})  |  Waves: {dg.WavesCleared}  |  {dg.LastOutcomeSummary}",
             DroneEnvironment dr => $"Gates: {dr.GatesCleared} (Best: {dr.BestGates})  |  Step: {dr.StepCount}  |  {dr.LastOutcomeSummary}",
             LanderEnvironment ld => $"Landings: {ld.LandingsCount}/{ld.AttemptsCount}  |  Fuel: {ld.Fuel * 100:F0}%  |  {ld.LastOutcomeSummary}",
-            BattleRoyaleEnvironment br => $"Match #{br.MatchNumber}  |  Alive: {br.AliveCount}/30  |  Winner: {br.LastWinner}",
+            BattleRoyaleEnvironment br => $"Match #{br.MatchNumber}  |  Alive: {br.AliveCount}/{br.ActiveBotCount}  |  Winner: {br.LastWinner}",
             InfiltratorEnvironment inf => $"Mission #{inf.MissionNumber}  |  Win: {inf.MissionsCleared}/{inf.TotalCompletedMissions} ({(inf.TotalCompletedMissions > 0 ? (inf.MissionsCleared * 100.0 / inf.TotalCompletedMissions) : 0):F1}%)  |  {inf.LastDefeatReason}",
             _ => ""
         };

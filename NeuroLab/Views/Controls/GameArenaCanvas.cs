@@ -54,6 +54,7 @@ public sealed class GameArenaCanvas : FrameworkElement
     private static readonly Dictionary<(Color Color, byte Alpha), RadialGradientBrush> GlowBrushCache = new();
 
     private int _cachedRoyaleRankedMatch = -1;
+    private int _cachedRoyaleBotCount = -1;
     private double _cachedRoyaleDpi = -1;
     private bool _cachedRoyaleAllNeural = true;
     private readonly List<FormattedText> _cachedRoyaleRowTexts = new();
@@ -1316,19 +1317,20 @@ public sealed class GameArenaCanvas : FrameworkElement
     {
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
-        // Split view: Left = Arena (~75%), Right = Compact Global Top 20 Panel (~25%)
-        double labW = Math.Clamp(w * 0.25, 225, 290);
+        // Split view: Left = Arena (~66%), Right = Global Ranking Panel (~34%)
+        double labW = Math.Clamp(w * 0.34, 290, 390);
         double arenaAreaW = w - labW - 14;
-        double size = Math.Min(arenaAreaW - 12, h - 48);
+        double size = Math.Min(arenaAreaW - 12, h - 52);
         double offX = (arenaAreaW - size) / 2;
-        double offY = 40 + ((h - 46) - size) / 2;
+        double offY = 44 + ((h - 50) - size) / 2;
 
         // Top HUD bar
-        dc.DrawRoundedRectangle(RoyaleHudBg, BorderPen, new Rect(8, 8, w - 16, 26), 6, 6);
-        string modeTag = br.AllBotsUseNeuralNet ? "30× 103KNN" : "1× 103KNN (R01) vs 29 Rivals";
-        string hud = $"🤖 MATCH #{br.MatchNumber} [{modeTag}]  |  ALIVE: {br.AliveCount}/30  |  ZONE: {br.ZoneRadius * 100:F0}%  |  WINNER: {br.LastWinner}";
-        var hudFt = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.2, Brushes.White, dpi);
-        dc.DrawText(hudFt, new Point(18, 14));
+        dc.DrawRoundedRectangle(RoyaleHudBg, BorderPen, new Rect(8, 8, w - 16, 30), 6, 6);
+        int activeBots = br.ActiveBotCount;
+        string modeTag = br.AllBotsUseNeuralNet ? $"{activeBots}× 103KNN" : $"1× 103KNN (R01) vs {activeBots - 1} Rivals";
+        string hud = $"🤖 MATCH #{br.MatchNumber} [{modeTag}]  |  ALIVE: {br.AliveCount}/{activeBots}  |  ZONE: {br.ZoneRadius * 100:F0}%  |  WINNER: {br.LastWinner}";
+        var hudFt = new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11.2, Brushes.White, dpi);
+        dc.DrawText(hudFt, new Point(16, 15));
 
         // 1. Arena Floor + Tactical Grid + Shrinking Storm Ring
         var arenaRect = new Rect(offX, offY, size, size);
@@ -1397,7 +1399,7 @@ public sealed class GameArenaCanvas : FrameworkElement
         {
             _cachedRoyaleHeroTagDpi = dpi;
             _cachedRoyaleHeroTag = new FormattedText("R01", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                HudFont, 8.5, CyanGlow, dpi);
+                HudFont, 10.5, CyanGlow, dpi);
         }
 
         foreach (var b in br.Bots)
@@ -1446,24 +1448,27 @@ public sealed class GameArenaCanvas : FrameworkElement
 
         // 5. Right Panel: Finished Round Ranking & Overall Champions
         double labX = arenaAreaW + 6;
-        double labY = 40;
-        double labH = h - 48;
+        double labY = 44;
+        double labH = h - 52;
         dc.DrawRoundedRectangle(RoyaleHudBg, BorderPen, new Rect(labX, labY, labW, labH), 8, 8);
 
         if (_cachedRoyaleRankTitle == null || _cachedRoyaleRankedMatch != br.LastRankedMatch ||
+            _cachedRoyaleBotCount != br.ActiveBotCount ||
             _cachedRoyaleAllNeural != br.AllBotsUseNeuralNet || Math.Abs(_cachedRoyaleDpi - dpi) > 0.01)
         {
             _cachedRoyaleRankedMatch = br.LastRankedMatch;
+            _cachedRoyaleBotCount = br.ActiveBotCount;
             _cachedRoyaleAllNeural = br.AllBotsUseNeuralNet;
             _cachedRoyaleDpi = dpi;
             string rankTitle = br.LastRankedMatch > 0
-                ? $"🏆 GLOBAL TOP 20 ({br.LastRankedMatch} ROUNDS)"
-                : "🏆 GLOBAL TOP 20 (0 ROUNDS)";
+                ? $"🏆 GLOBAL ({br.LastRoundRanking.Count} PLAYERS, {br.LastRankedMatch} RDS)"
+                : $"🏆 GLOBAL ({br.ActiveBotCount} PLAYERS, 0 RDS)";
             _cachedRoyaleRankTitle = new FormattedText(rankTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                HudFont, 9.8, AmberBrush, dpi);
+                HudFont, 11.2, AmberBrush, dpi);
 
             _cachedRoyaleRowTexts.Clear();
-            int showCap = Math.Min(20, br.LastRoundRanking.Count);
+            int showCap = br.LastRoundRanking.Count;
+            double rowFontSize = showCap > 15 ? 8.8 : 9.8;
             for (int i = 0; i < showCap; i++)
             {
                 var entry = br.LastRoundRanking[i];
@@ -1478,19 +1483,21 @@ public sealed class GameArenaCanvas : FrameworkElement
                         _ => Brushes.White
                     };
                 string medal = entry.Rank switch { 1 => "🥇", 2 => "🥈", 3 => "🥉", _ => $"#{entry.Rank}" };
-                string heroMark = isHeroRow ? "★" : " ";
-                string rowTxt = $"{medal,-3}{heroMark}{entry.Tag}  Pts:{entry.TotalScore}  W:{entry.TotalWins}  K:{entry.TotalKills}  Ø#{entry.AvgRank:F1}";
+                string heroMark = isHeroRow ? "★" : "";
+                string rowTxt = showCap > 15
+                    ? $"{medal,-3}{heroMark}{entry.Tag} {entry.TotalScore}p W{entry.TotalWins} K{entry.TotalKills}"
+                    : $"{medal,-3}{heroMark}{entry.Tag}  Pts:{entry.TotalScore}  W:{entry.TotalWins}  K:{entry.TotalKills}  Ø#{entry.AvgRank:F1}";
                 _cachedRoyaleRowTexts.Add(new FormattedText(rowTxt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                    HudFont, 8.1, rankBrush, dpi));
+                    HudFont, rowFontSize, rankBrush, dpi));
             }
 
             _cachedRoyaleHistTitle = new FormattedText("📜 CHAMPIONS HISTORY", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                HudFont, 9.0, CyanGlow, dpi);
+                HudFont, 10.5, CyanGlow, dpi);
             _cachedRoyaleHistTexts.Clear();
             for (int i = 0; i < Math.Min(3, br.SurvivorLog.Count); i++)
             {
                 _cachedRoyaleHistTexts.Add(new FormattedText(br.SurvivorLog[i], CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                    HudFont, 8.0, RoyaleHistTextBrush, dpi));
+                    HudFont, 9.5, RoyaleHistTextBrush, dpi));
             }
         }
 
@@ -1499,33 +1506,40 @@ public sealed class GameArenaCanvas : FrameworkElement
         if (br.LastRoundRanking.Count == 0)
         {
             var waitFt = new FormattedText("Cumulative ranking will appear\nafter the first round finishes.",
-                CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, RoyaleWaitTextBrush, dpi);
-            dc.DrawText(waitFt, new Point(labX + 12, labY + 38));
+                CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11.0, RoyaleWaitTextBrush, dpi);
+            dc.DrawText(waitFt, new Point(labX + 12, labY + 40));
             return;
         }
 
         int showCount = _cachedRoyaleRowTexts.Count;
-        double rowH = Math.Max(14.5, Math.Min(19.5, (labH - 96) / Math.Max(1, showCount)));
+        int cols = showCount > 15 ? 2 : 1;
+        int rowsPerCol = (int)Math.Ceiling(showCount / (double)cols);
+        double rowH = Math.Max(15.5, Math.Min(23.0, (labH - 98) / Math.Max(1, rowsPerCol)));
+        double colW = (labW - 16 - (cols - 1) * 6) / cols;
+
         for (int i = 0; i < showCount; i++)
         {
-            double y = labY + 27 + i * rowH;
-            var rowRect = new Rect(labX + 8, y, labW - 16, rowH - 1.5);
+            int col = i / rowsPerCol;
+            int row = i % rowsPerCol;
+            double x = labX + 8 + col * (colW + 6);
+            double y = labY + 30 + row * rowH;
+            var rowRect = new Rect(x, y, colW, rowH - 2.0);
             var entry = br.LastRoundRanking[i];
             bool isHeroRow = !br.AllBotsUseNeuralNet && entry.Tag == "R01";
             var bg = isHeroRow ? RoyaleRowHeroBg : (entry.Rank == 1 ? RoyaleRowTopBg : RoyaleRowBg);
             dc.DrawRoundedRectangle(bg, isHeroRow ? RoyaleZonePen : null, rowRect, 3, 3);
-            dc.DrawText(_cachedRoyaleRowTexts[i], new Point(rowRect.X + 5, rowRect.Y + 1));
+            dc.DrawText(_cachedRoyaleRowTexts[i], new Point(rowRect.X + 4, rowRect.Y + 1.5));
         }
 
         // Overall History Log at bottom of Ranking Panel
-        double histY = labY + 31 + showCount * rowH;
-        if (_cachedRoyaleHistTitle != null && histY + 20 < labY + labH)
+        double histY = labY + 36 + rowsPerCol * rowH;
+        if (_cachedRoyaleHistTitle != null && histY + 22 < labY + labH)
         {
             dc.DrawText(_cachedRoyaleHistTitle, new Point(labX + 10, histY));
             for (int i = 0; i < _cachedRoyaleHistTexts.Count; i++)
             {
-                double lineY = histY + 14 + i * 12.5;
-                if (lineY + 12 > labY + labH) break;
+                double lineY = histY + 16 + i * 14.5;
+                if (lineY + 14 > labY + labH) break;
                 dc.DrawText(_cachedRoyaleHistTexts[i], new Point(labX + 10, lineY));
             }
         }
