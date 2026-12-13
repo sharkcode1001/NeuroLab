@@ -179,4 +179,76 @@ public sealed class EnvironmentSmokeTests
         string ascii = Encoding.ASCII.GetString(gif);
         Assert.Contains("NETSCAPE2.0", ascii, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Phase1_Fixes_Determinism_SnakePreReset_And_BattleRoyaleAction()
+    {
+        // 1. Snake pre-Reset guard
+        var snake = new SnakeEnvironment();
+        var oracle = snake.GetOracleTarget();
+        Assert.NotNull(oracle);
+        Assert.Equal(snake.OutputDim, oracle!.Length);
+        Assert.Equal(snake.InputDim, snake.GetState().Length);
+
+        // 2. BattleRoyale uses external action for Hero (Id == 0)
+        using var royale = new BattleRoyaleEnvironment { AllBotsUseNeuralNet = false };
+        royale.Reset(103);
+        royale.Step(3);
+        Assert.Equal(3, royale.Bots[0].LastAction);
+        royale.Step(2);
+        Assert.Equal(2, royale.Bots[0].LastAction);
+
+        // 3. Deterministic Reset(seed: null) on Maze(Test), Infiltrator, Ecosystem, Racer
+        var m1 = new MazeEnvironment { CurrentSplit = MazeSplit.Unseen };
+        var m2 = new MazeEnvironment { CurrentSplit = MazeSplit.Unseen };
+        m1.Reset();
+        m2.Reset();
+        Assert.Equal(m1.CurrentMazeSeed, m2.CurrentMazeSeed);
+        Assert.Equal(m1.GetState(), m2.GetState());
+
+        var inf1 = new InfiltratorEnvironment();
+        var inf2 = new InfiltratorEnvironment();
+        inf1.Reset();
+        inf2.Reset();
+        Assert.Equal(inf1.GetState(), inf2.GetState());
+
+        var eco1 = new EcosystemEnvironment();
+        var eco2 = new EcosystemEnvironment();
+        Assert.Equal(eco1.GetState(), eco2.GetState());
+
+        var rac1 = new RacerEnvironment();
+        var rac2 = new RacerEnvironment();
+        rac1.Reset();
+        rac2.Reset();
+        Assert.Equal(rac1.GetState(), rac2.GetState());
+    }
+
+    [Fact]
+    public void Phase2B_TDTarget_And_DecayingOracleWeight_Work()
+    {
+        float[] curQ = { 0.4f, 0.5f, 0.6f };
+        float[] tdPos = RewardSystem.BuildTdTargetVector(3, curQ, actionTaken: 1, reward: 5.0f, maxNextQ: 0.8f, done: false, gamma: 0.95f);
+        float[] tdNeg = RewardSystem.BuildTdTargetVector(3, curQ, actionTaken: 1, reward: -5.0f, maxNextQ: 0.2f, done: true, gamma: 0.95f);
+        Assert.True(tdPos[1] > tdNeg[1]);
+        Assert.Equal(0.4f, tdPos[0], precision: 4);
+
+        using var adapter = new Engine103KnnAdapter();
+        adapter.Initialize(6, new[] { 16, 8 }, 3);
+        var buffer = new ExperienceBuffer(256);
+        var eval = new EvaluationService();
+        var ctrl = new TrainingController(adapter, buffer, eval);
+        ctrl.Config.UseGuidedLearning = true;
+        ctrl.Config.OracleWeight = 0.85f;
+        ctrl.Config.DecayOracleWeight = true;
+        ctrl.Config.OracleWeightDecay = 0.9f;
+
+        var pong = new PongEnvironment();
+        pong.Reset(103);
+        for (int i = 0; i < 400; i++)
+        {
+            var (_, outcome, completed) = ctrl.StepOnce(pong, allowTraining: true);
+            if (completed != null) break;
+        }
+        Assert.True(ctrl.Config.OracleWeight < 0.85f || eval.TotalEpisodes == 0);
+    }
 }

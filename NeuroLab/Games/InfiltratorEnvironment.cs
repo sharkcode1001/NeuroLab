@@ -145,7 +145,7 @@ public sealed class InfiltratorEnvironment : IGameEnvironment
     public void Reset(int? seed = null)
     {
         MissionsAttempted++;
-        _rng = seed.HasValue ? new Random(seed.Value) : new Random(Environment.TickCount ^ (MissionNumber * 4999));
+        if (seed.HasValue) _rng = new Random(seed.Value);
 
         // Procedural cover pillars: distributed across a 3x3 sector grid for uniform facility cover
         // with randomized extraction Goal and Player spawn anywhere in the facility

@@ -8,7 +8,10 @@ public sealed record ExperienceSample(
     int ActionTaken,
     float Reward,
     float[] TargetOutput,
-    float Priority);
+    float Priority,
+    float[]? NextState = null,
+    bool Done = false,
+    float[]? OracleTarget = null);
 
 /// <summary>
 /// Bounded ring buffer storing state-action-target transitions for supervised/reward-weighted replay.
@@ -32,14 +35,25 @@ public sealed class ExperienceBuffer
         _buffer = new ExperienceSample[capacity];
     }
 
-    public void Add(float[] state, int actionTaken, float reward, float[] targetOutput, float priority = 1.0f)
+    public void Add(
+        float[] state,
+        int actionTaken,
+        float reward,
+        float[] targetOutput,
+        float priority = 1.0f,
+        float[]? nextState = null,
+        bool done = false,
+        float[]? oracleTarget = null)
     {
         var sample = new ExperienceSample(
             (float[])state.Clone(),
             actionTaken,
             reward,
             (float[])targetOutput.Clone(),
-            Math.Max(0.05f, priority));
+            Math.Max(0.05f, priority),
+            nextState != null ? (float[])nextState.Clone() : null,
+            done,
+            oracleTarget != null ? (float[])oracleTarget.Clone() : null);
 
         lock (_sync)
         {
@@ -81,6 +95,25 @@ public sealed class ExperienceBuffer
             }
 
             return (inputs, targets);
+        }
+    }
+
+    public ExperienceSample[] SampleTransitions(int batchSize, Random rng)
+    {
+        lock (_sync)
+        {
+            if (_count == 0)
+                return Array.Empty<ExperienceSample>();
+
+            int n = Math.Min(batchSize, _count);
+            var batch = new ExperienceSample[n];
+            for (int i = 0; i < n; i++)
+            {
+                int idxA = rng.Next(_count);
+                int idxB = rng.Next(_count);
+                batch[i] = _buffer[idxA].Priority >= _buffer[idxB].Priority ? _buffer[idxA] : _buffer[idxB];
+            }
+            return batch;
         }
     }
 }

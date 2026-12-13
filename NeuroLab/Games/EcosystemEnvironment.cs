@@ -97,7 +97,7 @@ public sealed class EcosystemEnvironment : IGameEnvironment
 
     public void Reset(int? seed = null)
     {
-        _rng = seed.HasValue ? new Random(seed.Value) : new Random(Environment.TickCount);
+        if (seed.HasValue) _rng = new Random(seed.Value);
 
         PlayerX = 0.5f;
         PlayerY = 0.5f;

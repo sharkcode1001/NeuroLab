@@ -55,4 +55,40 @@ public static class RewardSystem
 
         return target;
     }
+
+    /// <summary>
+    /// Recomputes a 1-step Bellman TD target vector in [0, 1] from live network predictions,
+    /// optionally blended with a decaying DAgger oracle target.
+    /// </summary>
+    public static float[] BuildTdTargetVector(
+        int actionCount,
+        float[] currentQ,
+        int actionTaken,
+        float reward,
+        float maxNextQ,
+        bool done,
+        float gamma = 0.95f,
+        float[]? oracleTarget = null,
+        float oracleWeight = 0f)
+    {
+        var target = new float[actionCount];
+        for (int i = 0; i < actionCount; i++)
+            target[i] = i < currentQ.Length ? Math.Clamp(currentQ[i], 0f, 1f) : 0.5f;
+
+        if (actionTaken >= 0 && actionTaken < actionCount)
+        {
+            float rScaled = Math.Clamp(reward * 0.08f, -0.8f, 0.8f);
+            float future = done ? 0f : gamma * (Math.Clamp(maxNextQ, 0f, 1f) - 0.5f);
+            target[actionTaken] = Math.Clamp(0.5f + rScaled + future, 0f, 1f);
+        }
+
+        if (oracleTarget != null && oracleTarget.Length == actionCount && oracleWeight > 0f)
+        {
+            float w = Math.Clamp(oracleWeight, 0f, 1f);
+            for (int i = 0; i < actionCount; i++)
+                target[i] = Math.Clamp(target[i] * (1f - w) + oracleTarget[i] * w, 0f, 1f);
+        }
+
+        return target;
+    }
 }

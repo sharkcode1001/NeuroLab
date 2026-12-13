@@ -10,11 +10,16 @@ namespace NeuroLab.Learning;
 public sealed class TrainingConfig
 {
     public float LearningRate { get; set; } = 0.008f;
-    public float StdpRate { get; set; } = 0.002f;
+    public float StdpRate { get; set; } = 0f;
     public int BatchSize { get; set; } = 32;
     public float ExplorationRate { get; set; } = 0.10f;
     public bool UseGuidedLearning { get; set; } = false;
     public float OracleWeight { get; set; } = 0.85f;
+    public bool DecayOracleWeight { get; set; } = true;
+    public float OracleWeightDecay { get; set; } = 0.985f;
+    public float MinOracleWeight { get; set; } = 0f;
+    public bool UseTemporalDifference { get; set; } = true;
+    public float Gamma { get; set; } = 0.95f;
     public bool AnnealExploration { get; set; } = false;
     public float MinExploration { get; set; } = 0.02f;
 }
@@ -29,7 +34,7 @@ public sealed class TrainingController
     private readonly EvaluationService _evaluation;
     private readonly Random _rng = new(42);
 
-    private readonly List<(float[] State, int Action, float Reward, float[]? Oracle, float[] PredOutputs)> _episodeTrajectory = new();
+    private readonly List<(float[] State, int Action, float Reward, float[] NextState, bool Done, float[]? Oracle, float[] PredOutputs)> _episodeTrajectory = new();
 
     private double _episodeReward;
     private double _episodeLossSum;
@@ -115,6 +120,7 @@ public sealed class TrainingController
 
         float[]? oracle = Config.UseGuidedLearning ? env.GetOracleTarget() : null;
         StepOutcome outcome = env.Step(action);
+        float[] nextState = outcome.EpisodeEnded ? Array.Empty<float>() : env.GetState();
 
         _episodeReward += outcome.Reward;
         _episodeLatencySum += pred.LatencyMs;
@@ -123,17 +129,16 @@ public sealed class TrainingController
 
         if (allowTraining)
         {
-            _episodeTrajectory.Add(((float[])state.Clone(), action, outcome.Reward, oracle, (float[])pred.Outputs.Clone()));
+            _episodeTrajectory.Add(((float[])state.Clone(), action, outcome.Reward, (float[])nextState.Clone(), outcome.EpisodeEnded, oracle, (float[])pred.Outputs.Clone()));
 
             if (_episodeTrajectory.Count >= 128 && !outcome.EpisodeEnded)
             {
-                CommitTrajectoryReturns(env.OutputDim, gamma: 0.92f);
+                CommitTrajectoryReturns(env.OutputDim, gamma: Config.Gamma);
             }
 
             if (_buffer.Count >= Math.Min(16, Config.BatchSize))
             {
-                var (inputs, targets) = _buffer.SampleBatch(Config.BatchSize, _rng);
-                float loss = _adapter.TrainBatch(inputs, targets, Config.LearningRate, Config.StdpRate);
+                float loss = TrainFromBuffer(env.OutputDim);
                 LastLoss = loss;
                 _episodeLossSum += loss;
                 _episodeLossCount++;
@@ -145,11 +150,10 @@ public sealed class TrainingController
         {
             if (allowTraining && _episodeTrajectory.Count > 0)
             {
-                CommitTrajectoryReturns(env.OutputDim, gamma: 0.92f);
+                CommitTrajectoryReturns(env.OutputDim, gamma: Config.Gamma);
                 for (int u = 0; u < 2 && _buffer.Count >= Math.Min(16, Config.BatchSize); u++)
                 {
-                    var (inputs, targets) = _buffer.SampleBatch(Config.BatchSize, _rng);
-                    float loss = _adapter.TrainBatch(inputs, targets, Config.LearningRate, Config.StdpRate);
+                    float loss = TrainFromBuffer(env.OutputDim);
                     LastLoss = loss;
                     _episodeLossSum += loss;
                     _episodeLossCount++;
@@ -177,12 +181,67 @@ public sealed class TrainingController
             {
                 Config.ExplorationRate = Math.Max(Config.MinExploration, Config.ExplorationRate * 0.992f);
             }
+            if (Config.UseGuidedLearning && Config.DecayOracleWeight && Config.OracleWeight > Config.MinOracleWeight)
+            {
+                Config.OracleWeight = Math.Max(Config.MinOracleWeight, Config.OracleWeight * Config.OracleWeightDecay);
+            }
 
             ResetEpisodeAccumulators();
             env.Reset();
         }
 
         return (pred, outcome, completed);
+    }
+
+    private float TrainFromBuffer(int outputDim)
+    {
+        if (!Config.UseTemporalDifference)
+        {
+            var (inputs, targets) = _buffer.SampleBatch(Config.BatchSize, _rng);
+            return _adapter.TrainBatch(inputs, targets, Config.LearningRate, Config.StdpRate);
+        }
+
+        var transitions = _buffer.SampleTransitions(Config.BatchSize, _rng);
+        if (transitions.Length == 0) return 0f;
+
+        var tdInputs = new float[transitions.Length][];
+        var tdTargets = new float[transitions.Length][];
+        float oracleWeight = Config.UseGuidedLearning ? Config.OracleWeight : 0f;
+
+        for (int i = 0; i < transitions.Length; i++)
+        {
+            var tr = transitions[i];
+            tdInputs[i] = tr.State;
+
+            if (tr.NextState == null)
+            {
+                tdTargets[i] = tr.TargetOutput;
+                continue;
+            }
+
+            var currentQ = _adapter.Predict(tr.State).Outputs;
+            float maxNextQ = 0.5f;
+            if (!tr.Done && tr.NextState.Length == tr.State.Length)
+            {
+                var nextQ = _adapter.Predict(tr.NextState).Outputs;
+                maxNextQ = nextQ[0];
+                for (int a = 1; a < nextQ.Length; a++)
+                    if (nextQ[a] > maxNextQ) maxNextQ = nextQ[a];
+            }
+
+            tdTargets[i] = RewardSystem.BuildTdTargetVector(
+                outputDim,
+                currentQ,
+                tr.ActionTaken,
+                tr.Reward,
+                maxNextQ,
+                tr.Done,
+                Config.Gamma,
+                tr.OracleTarget,
+                oracleWeight);
+        }
+
+        return _adapter.TrainBatch(tdInputs, tdTargets, Config.LearningRate, Config.StdpRate);
     }
 
     private void CommitTrajectoryReturns(int outputDim, float gamma)
@@ -203,8 +262,8 @@ public sealed class TrainingController
                 step.Oracle,
                 oracleWeight);
 
-            float priority = 1.0f + Math.Min(8.0f, Math.Abs(g) * 0.35f);
-            _buffer.Add(step.State, step.Action, g, target, priority);
+            float priority = 1.0f + Math.Min(8.0f, Math.Abs(step.Reward) * 0.5f + Math.Abs(g) * 0.25f);
+            _buffer.Add(step.State, step.Action, step.Reward, target, priority, step.NextState, step.Done, step.Oracle);
         }
 
         _episodeTrajectory.Clear();

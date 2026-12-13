@@ -147,7 +147,7 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
     public IReadOnlyList<RoyaleRankEntry> LastRoundRanking => _lastRoundRanking;
     public int LastRankedMatch { get; private set; }
     public bool AllBotsUseNeuralNet { get; set; } = true;
-    public bool IsHeroAlive => AllBotsUseNeuralNet ? AliveCount > 0 : (_bots.Count > 0 && _bots[0].Alive);
+    public bool IsHeroAlive => _bots.Count > 0 && _bots[0].Alive;
 
     public float ZoneRadius { get; private set; } = 0.56f;
     public int AliveCount { get; private set; } = BotCount;
@@ -266,22 +266,23 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
 
     public float[] GetState()
     {
-        // In 1-vs-29 mode, only read R01's state; if R01 is eliminated, return zeroed inactive state
-        if (!AllBotsUseNeuralNet)
-        {
-            if (_bots.Count > 0 && _bots[0].Alive)
-                return BuildBotState(_bots[0], out _, out _);
-            return new float[InputDim];
-        }
-
-        // Otherwise representative state of top alive bot
-        var rep = _bots[0];
-        foreach (var b in _bots)
-            if (b.Alive) { rep = b; break; }
-        return BuildBotState(rep, out _, out _);
+        if (_bots.Count > 0 && _bots[0].Alive)
+            return BuildBotState(_bots[0], out _, out _);
+        return new float[InputDim];
     }
 
-    public float[]? GetOracleTarget() => null; // Multi-agent self-learning
+    public float[]? GetOracleTarget()
+    {
+        if (_bots.Count == 0 || !_bots[0].Alive)
+            return null;
+
+        var hero = _bots[0];
+        BuildBotState(hero, out var enemy, out var loot);
+        int action = SelectCompetitiveRivalAction(hero, enemy, loot);
+        var target = new float[OutputDim];
+        target[Math.Clamp(action, 0, OutputDim - 1)] = 1.0f;
+        return target;
+    }
 
     private float[] BuildBotState(RoyaleBot bot, out RoyaleBot? nearestEnemy, out RoyaleLoot? nearestLoot)
     {
@@ -371,7 +372,7 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
         return maxThreat;
     }
 
-    public StepOutcome Step(int _unusedAction)
+    public StepOutcome Step(int action)
     {
         StepCount++;
 
@@ -379,7 +380,7 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
         if (ZoneRadius > 0.06f)
             ZoneRadius = Math.Max(0.06f, ZoneRadius - 0.00065f);
 
-        // Each alive robot acts using either its own 103KNN brain or competitive rival heuristics
+        // Hero (Id == 0) executes the external action; rivals use their 103KNN brains or heuristics
         foreach (var bot in _bots)
         {
             if (!bot.Alive) continue;
@@ -390,36 +391,41 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
             float prevY = bot.Y;
 
             var state = BuildBotState(bot, out var enemy, out var loot);
-            int action;
+            int botAction;
             float[] outputs;
 
-            if (AllBotsUseNeuralNet || bot.Id == 0)
+            if (bot.Id == 0)
+            {
+                botAction = Math.Clamp(action, 0, OutputDim - 1);
+                bot.LastSpikes = 0;
+            }
+            else if (AllBotsUseNeuralNet)
             {
                 outputs = bot.Brain.Predict(state, out var metrics);
                 bot.LastSpikes = metrics.LifFiredCount;
 
-                action = 0;
+                botAction = 0;
                 float best = outputs[0];
                 for (int i = 1; i < outputs.Length; i++)
                 {
-                    if (outputs[i] > best) { best = outputs[i]; action = i; }
+                    if (outputs[i] > best) { best = outputs[i]; botAction = i; }
                 }
-                if (_rng.NextDouble() < 0.06) action = _rng.Next(5);
+                if (_rng.NextDouble() < 0.06) botAction = _rng.Next(5);
 
                 Array.Copy(state, bot.PendingState, 9);
                 Array.Copy(outputs, bot.PendingOutputs, 5);
-                bot.PendingAction = action;
+                bot.PendingAction = botAction;
                 bot.HasPendingTransition = true;
             }
             else
             {
-                action = SelectCompetitiveRivalAction(bot, enemy, loot);
+                botAction = SelectCompetitiveRivalAction(bot, enemy, loot, allowMistakes: true);
                 bot.LastSpikes = 0;
                 outputs = bot.FallbackOutputs;
             }
 
-            bot.LastAction = action;
-            ExecuteBotAction(bot, action, enemy, loot);
+            bot.LastAction = botAction;
+            ExecuteBotAction(bot, botAction, enemy, loot);
             bot.Vx = bot.X - prevX;
             bot.Vy = bot.Y - prevY;
         }
@@ -561,7 +567,7 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
                 if (b.Buffer.Count >= 16)
                 {
                     var (inputs, targets) = b.Buffer.SampleBatch(16, _rng);
-                    b.LastLoss = b.Brain.TrainStep(inputs, targets, 0.008f, 0.002f);
+                    b.LastLoss = b.Brain.TrainStep(inputs, targets, 0.008f, 0f);
                 }
             }
         }
@@ -591,16 +597,12 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
             TrainAllBotsFromMatch();
             MatchNumber++;
             IsEpisodeOver = true;
-            bool matchSuccess = AllBotsUseNeuralNet
-                ? winner != null
-                : (_bots[0].Alive || _bots[0].EliminationRank <= 3);
-            float endReward = AllBotsUseNeuralNet
-                ? (winner != null ? 10f : 0f)
-                : (_bots[0].Alive ? 10f : (_bots[0].EliminationRank <= 3 ? 3f : -2f));
+            bool matchSuccess = _bots[0].Alive || _bots[0].EliminationRank <= 3;
+            float endReward = _bots[0].Alive ? 10f : (_bots[0].EliminationRank <= 3 ? 3f : -2f);
             return new StepOutcome(endReward, true, matchSuccess, CurrentScore);
         }
 
-        float stepOutReward = AllBotsUseNeuralNet ? 0.05f : (_bots[0].Alive ? _bots[0].StepReward : -0.1f);
+        float stepOutReward = _bots[0].Alive ? _bots[0].StepReward : -0.1f;
         return new StepOutcome(stepOutReward, false, true, CurrentScore);
     }
 
@@ -684,13 +686,16 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
                 float dmg = 16f + bot.WeaponTier * 7f;
                 bot.Cooldown = bot.Weapon == RoyaleWeapon.Railgun ? 20 : 12;
                 bool trackShot = AllBotsUseNeuralNet || bot.Id == 0;
+                float shotAngle = (!AllBotsUseNeuralNet && bot.Id != 0)
+                    ? bot.Angle + (float)((_rng.NextDouble() * 2.0 - 1.0) * 0.18)
+                    : bot.Angle;
                 _projectiles.Add(new RoyaleProjectile
                 {
                     OwnerId = bot.Id,
-                    X = bot.X + MathF.Cos(bot.Angle) * 0.02f,
-                    Y = bot.Y + MathF.Sin(bot.Angle) * 0.02f,
-                    Vx = MathF.Cos(bot.Angle) * projSpeed,
-                    Vy = MathF.Sin(bot.Angle) * projSpeed,
+                    X = bot.X + MathF.Cos(shotAngle) * 0.02f,
+                    Y = bot.Y + MathF.Sin(shotAngle) * 0.02f,
+                    Vx = MathF.Cos(shotAngle) * projSpeed,
+                    Vy = MathF.Sin(shotAngle) * projSpeed,
                     Damage = dmg,
                     Weapon = bot.Weapon,
                     FiredState = trackShot ? (float[])bot.StateBuffer.Clone() : null,
@@ -767,14 +772,19 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
         }
     }
 
-    private int SelectCompetitiveRivalAction(RoyaleBot bot, RoyaleBot? enemy, RoyaleLoot? loot)
+    private int SelectCompetitiveRivalAction(RoyaleBot bot, RoyaleBot? enemy, RoyaleLoot? loot, bool allowMistakes = false)
     {
-        // 1. Only retreat inward when actually touching or outside the storm boundary
-        if (Distance(bot.X, bot.Y, 0.5f, 0.5f) > ZoneRadius * 0.97f)
+        if (allowMistakes && _rng.NextDouble() < 0.18)
+            return _rng.Next(OutputDim);
+
+        // 1. Retreat inward when touching or outside the storm boundary (slower reaction when allowMistakes)
+        float zoneTrigger = allowMistakes ? ZoneRadius * 1.04f : ZoneRadius * 0.97f;
+        if (Distance(bot.X, bot.Y, 0.5f, 0.5f) > zoneTrigger)
             return 2; // Zone
 
         // 2. Fire when an enemy is within engagement range and off cooldown
-        if (enemy != null && bot.Cooldown == 0 && Distance(bot.X, bot.Y, enemy.X, enemy.Y) <= 0.68f)
+        float shootRange = allowMistakes ? 0.52f : 0.68f;
+        if (enemy != null && bot.Cooldown == 0 && Distance(bot.X, bot.Y, enemy.X, enemy.Y) <= shootRange)
             return 4; // Shoot
 
         // 3. Pick up nearby loot if low on HP/shield/weapon or loot is closer than enemy
@@ -784,7 +794,7 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
             return 1; // Loot
 
         // 4. Brief dodge only when very close and wounded; otherwise push in for decisive duels
-        if (enemy != null && eDist < 0.16f && bot.Cooldown > 4 && bot.Hp < 45f)
+        if (!allowMistakes && enemy != null && eDist < 0.16f && bot.Cooldown > 4 && bot.Hp < 45f)
             return 3; // Dodge
 
         // 5. Hunt nearest enemy
@@ -861,7 +871,7 @@ public sealed class BattleRoyaleEnvironment : IGameEnvironment, IDisposable
                 for (int u = 0; u < 3; u++)
                 {
                     var (inputs, targets) = b.Buffer.SampleBatch(24, _rng);
-                    b.LastLoss = b.Brain.TrainStep(inputs, targets, 0.008f, 0.002f);
+                    b.LastLoss = b.Brain.TrainStep(inputs, targets, 0.008f, 0f);
                 }
             }
         }

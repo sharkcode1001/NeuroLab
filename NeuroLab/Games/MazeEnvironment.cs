@@ -62,7 +62,7 @@ public sealed class MazeEnvironment : IGameEnvironment
         {
             MazeSplit.Training => 1000 + (_mazeCounter % 12),
             MazeSplit.Validation => 2000 + (_mazeCounter % 6),
-            _ => Environment.TickCount ^ (_mazeCounter * 7919)
+            _ => 3000 + _mazeCounter
         };
 
         GenerateMaze(CurrentMazeSeed);

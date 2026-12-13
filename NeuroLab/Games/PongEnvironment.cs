@@ -204,7 +204,7 @@ public sealed class PongEnvironment : IGameEnvironment
                 AiMisses++;
                 reward -= 5.0f;
                 episodeEnded = true;
-                isSuccess = RallyHits >= 1;
+                isSuccess = false;
             }
         }
 

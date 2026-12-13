@@ -111,6 +111,7 @@ public sealed class SnakeEnvironment : IGameEnvironment
 
     public float[] GetState()
     {
+        if (_body.Count == 0) Reset();
         var head = _body[0];
         int leftDir = (Direction + 3) % 4;
         int rightDir = (Direction + 1) % 4;
@@ -173,6 +174,7 @@ public sealed class SnakeEnvironment : IGameEnvironment
 
     public float[]? GetOracleTarget()
     {
+        if (_body.Count == 0) Reset();
         var head = _body[0];
         int[] candidateDirs = { Direction, (Direction + 3) % 4, (Direction + 1) % 4 };
         int bestAction = 0;
@@ -203,6 +205,7 @@ public sealed class SnakeEnvironment : IGameEnvironment
 
     public StepOutcome Step(int action)
     {
+        if (_body.Count == 0) Reset();
         if (IsEpisodeOver)
             return new StepOutcome(0f, true, FoodEaten >= 3, CurrentScore);
 

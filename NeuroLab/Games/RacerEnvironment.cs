@@ -217,7 +217,7 @@ public sealed class RacerEnvironment : IGameEnvironment
 
     public void Reset(int? seed = null)
     {
-        _rng = seed.HasValue ? new Random(seed.Value) : new Random(Environment.TickCount ^ 7919);
+        if (seed.HasValue) _rng = new Random(seed.Value);
         if (_trackPreset == RacerTrackPreset.Random || _waypoints.Count < 2)
             BuildTrack(_trackPreset);
 
