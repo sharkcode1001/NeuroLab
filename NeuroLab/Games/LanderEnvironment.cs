@@ -12,8 +12,8 @@ public sealed class LanderEnvironment : IGameEnvironment
     public const int MaxSteps = 420;
     public const float PadY = 0.88f;
     public const float PadHalfWidth = 0.095f;
-    public const float MaxSafeVy = 0.17f;
-    public const float MaxSafeVx = 0.14f;
+    public const float MaxSafeVy = 0.11f;
+    public const float MaxSafeVx = 0.09f;
     private const int TerrainSegments = 32;
 
     private Random _rng = new(103);
@@ -22,12 +22,15 @@ public sealed class LanderEnvironment : IGameEnvironment
     public string Id => "lander";
     public string DisplayName => "NeuroLander";
     public string Description => "Autonomous lunar rocket landing: align over the pad, brake descent, and touch down softly.";
-    public int InputDim => 6;
+    public int InputDim => 20;
     public int OutputDim => 4;
 
     public string[] InputLabels { get; } =
     {
-        "PadDx", "Height", "VelX", "VelY", "BrakeNeed", "Aligned"
+        "PadLeft", "PadRight", "PadHeight", "GroundAlt",
+        "GndRayFL", "GndRayL", "GndRayC", "GndRayR", "GndRayFR",
+        "PadRayFL", "PadRayL", "PadRayC", "PadRayR", "PadRayFR",
+        "VelLeft", "VelRight", "VelDown", "VelUp", "BrakeNeed", "Fuel"
     };
 
     public string[] ActionLabels { get; } =
@@ -60,6 +63,7 @@ public sealed class LanderEnvironment : IGameEnvironment
 
     public float[] TerrainHeights { get; } = new float[TerrainSegments + 1];
     public List<(float X, float Y)> Trail { get; } = new(48);
+    public (float HitX, float HitY, float Proximity, bool HitPad)[] LastRayHits { get; } = new (float, float, float, bool)[5];
 
     public LanderEnvironment()
     {
@@ -135,17 +139,94 @@ public sealed class LanderEnvironment : IGameEnvironment
         return -dist * 24f - speed * 8f - MathF.Abs(Angle) * 6f;
     }
 
+    private float CastDownwardRay(float angleOffsetRad, out float hitX, out float hitY, out bool hitPad)
+    {
+        const float maxDist = 1.45f; // Full arena span (no short range cutoff)
+        const float normScale = 1.25f;
+        const float step = 0.014f;
+        float dirAngle = MathF.PI * 0.5f + Angle + angleOffsetRad;
+        float dx = MathF.Cos(dirAngle);
+        float dy = MathF.Sin(dirAngle);
+
+        float dist = 0f;
+        hitX = X + dx * maxDist;
+        hitY = Y + dy * maxDist;
+        hitPad = false;
+
+        while (dist < maxDist)
+        {
+            dist += step;
+            float rx = X + dx * dist;
+            float ry = Y + dy * dist;
+
+            if (rx <= 0.04f || rx >= 0.96f || ry <= 0.02f)
+            {
+                hitX = Math.Clamp(rx, 0.04f, 0.96f);
+                hitY = Math.Clamp(ry, 0.02f, 1.0f);
+                hitPad = false;
+                return 1f - Math.Clamp(dist / normScale, 0.02f, 1f);
+            }
+
+            if (ry >= SampleTerrainY(rx) - 0.025f)
+            {
+                hitX = rx;
+                hitY = ry;
+                hitPad = MathF.Abs(rx - PadX) <= PadHalfWidth;
+                return 1f - Math.Clamp(dist / normScale, 0.02f, 1f);
+            }
+        }
+
+        return 0f;
+    }
+
     public float[] GetState()
     {
-        float padDx = 0.5f + Math.Clamp((PadX - X) * 1.35f, -0.5f, 0.5f);
-        float height = Math.Clamp((PadY - Y) / 0.85f, 0f, 1f);
-        float velX = 0.5f + Math.Clamp(Vx * 1.8f, -0.5f, 0.5f);
-        float velY = 0.5f + Math.Clamp(Vy * 1.8f, -0.5f, 0.5f);
-        float desiredVy = 0.045f + height * 0.16f;
-        float brakeNeed = 0.5f + Math.Clamp((Vy - desiredVy) * 2.8f, -0.5f, 0.5f);
-        float aligned = 1f - Math.Clamp(MathF.Abs(PadX - X) / PadHalfWidth, 0f, 1f);
+        // Unipolar channels [0, 1] so TTFS encoding fires earliest for urgent directions
+        // (avoids 0.5-centered encoding where far-left = 0.0 produces zero spikes)
+        float padLeft = Math.Clamp((X - PadX) * 2.2f, 0f, 1f);
+        float padRight = Math.Clamp((PadX - X) * 2.2f, 0f, 1f);
+        float padHeight = Math.Clamp((PadY - Y) / 0.85f, 0f, 1f);
+        float groundAlt = Math.Clamp((SampleTerrainY(X) - Y) / 0.85f, 0f, 1f);
 
-        return new[] { padDx, height, velX, velY, brakeNeed, aligned };
+        // 5 downward raycast sensors spanning 120 degrees (-60°, -30°, 0°, +30°, +60°)
+        // Split into Ground/Obstacle proximity vs Landing Pad proximity
+        const float deg60 = MathF.PI / 3f;
+        const float deg30 = MathF.PI / 6f;
+        float[] angles = { deg60, deg30, 0f, -deg30, -deg60 };
+        float gndFL = 0f, gndL = 0f, gndC = 0f, gndR = 0f, gndFR = 0f;
+        float padFL = 0f, padL = 0f, padC = 0f, padR = 0f, padFR = 0f;
+
+        for (int i = 0; i < 5; i++)
+        {
+            float prox = CastDownwardRay(angles[i], out float hx, out float hy, out bool hitPad);
+            LastRayHits[i] = (hx, hy, prox, hitPad);
+            float gVal = (prox > 0f && !hitPad) ? prox : 0f;
+            float pVal = (prox > 0f && hitPad) ? prox : 0f;
+            switch (i)
+            {
+                case 0: gndFL = gVal; padFL = pVal; break;
+                case 1: gndL = gVal;  padL = pVal;  break;
+                case 2: gndC = gVal;  padC = pVal;  break;
+                case 3: gndR = gVal;  padR = pVal;  break;
+                case 4: gndFR = gVal; padFR = pVal; break;
+            }
+        }
+
+        float velLeft = Math.Clamp(-Vx / MaxSafeVx, 0f, 1f);
+        float velRight = Math.Clamp(Vx / MaxSafeVx, 0f, 1f);
+        float velDown = Math.Clamp(Vy / MaxSafeVy, 0f, 1f);
+        float velUp = Math.Clamp(-Vy / MaxSafeVy, 0f, 1f);
+        float desiredVy = 0.035f + MathF.Min(padHeight, groundAlt) * 0.13f;
+        float brakeNeed = Math.Clamp((Vy - desiredVy) / (MaxSafeVy * 0.65f), 0f, 1f);
+        float fuel = Math.Clamp(Fuel, 0f, 1f);
+
+        return new[]
+        {
+            padLeft, padRight, padHeight, groundAlt,
+            gndFL, gndL, gndC, gndR, gndFR,
+            padFL, padL, padC, padR, padFR,
+            velLeft, velRight, velDown, velUp, brakeNeed, fuel
+        };
     }
 
     public StepOutcome Step(int action)
@@ -251,34 +332,41 @@ public sealed class LanderEnvironment : IGameEnvironment
                 float softnessBonus = (1f - MathF.Abs(Vy) / MaxSafeVy) * 15f;
                 float fuelBonus = Fuel * 20f;
 
-                reward += 80f + centerBonus + attitudeBonus + softnessBonus + fuelBonus;
-                LastOutcomeSummary = $"Soft touchdown! (Fuel {Fuel * 100:F0}%)";
+                float landingPoints = 80f + centerBonus + attitudeBonus + softnessBonus + fuelBonus;
+                reward += landingPoints;
+                CurrentScore = landingPoints;
+                LastOutcomeSummary = $"Soft touchdown! (+{landingPoints:F0} pts, Fuel {Fuel * 100:F0}%)";
+            }
+            else if (!onPad)
+            {
+                Crashed = true;
+                reward -= 50f;
+                LastOutcomeSummary = "Missed landing pad";
             }
             else
             {
                 Crashed = true;
-                float distFactor = 1f - Math.Clamp(MathF.Abs(X - PadX) / 0.45f, 0f, 1f);
                 float uprightFactor = 1f - Math.Clamp(MathF.Abs(Angle) / 1.0f, 0f, 1f);
                 float softFactor = 1f - Math.Clamp((MathF.Abs(Vy) + MathF.Abs(Vx)) / 0.8f, 0f, 1f);
 
-                // Bad crashes lose ~48 pts; near-miss on/near pad loses much less (~14-20 pts)
-                float crashPenalty = 48f - (distFactor * 16f + uprightFactor * 10f + softFactor * 8f);
+                // On pad but tilted/too fast: softer penalty than missing the pad
+                float crashPenalty = 32f - (uprightFactor * 10f + softFactor * 8f);
                 reward -= Math.Max(10f, crashPenalty);
 
-                LastOutcomeSummary = !onPad
-                    ? "Missed landing pad"
-                    : (!upright ? "Tilted impact" : "Too fast on impact");
+                LastOutcomeSummary = !upright ? "Tilted impact" : "Too fast on impact";
             }
         }
-        else if (StepCount >= MaxSteps)
+        else if (Fuel <= 0f)
         {
             ended = true;
+            Crashed = true;
             AttemptsCount++;
-            reward -= 25f;
-            LastOutcomeSummary = "Fuel/time exhausted";
+            reward -= 35f;
+            LastOutcomeSummary = "Out of fuel";
         }
 
-        CurrentScore += reward;
+        if (!Landed)
+            CurrentScore = 0;
         IsEpisodeOver = ended;
 
         return new StepOutcome(reward, ended, success, CurrentScore);
@@ -289,12 +377,17 @@ public sealed class LanderEnvironment : IGameEnvironment
         float height = MathF.Max(0f, PadY - Y);
         float desiredVx = Math.Clamp((PadX - X) * 0.85f, -0.20f, 0.20f);
         float vxErr = desiredVx - Vx;
-        float desiredVy = 0.045f + height * 0.16f;
+        float desiredVy = 0.035f + height * 0.13f;
 
         int bestAction = 0; // Coast
-        if (vxErr < -0.035f)
+        bool insidePad = MathF.Abs(PadX - X) <= PadHalfWidth * 0.85f;
+        if (height < 0.25f && Vy > MaxSafeVy * 0.85f)
+            bestAction = 1; // Prioritize soft touchdown braking near the ground
+        else if (height < 0.12f && insidePad && Vy > desiredVy * 1.15f)
+            bestAction = 1; // Keep upright and brake softly when already over the pad
+        else if (vxErr < (insidePad && height < 0.12f ? -0.055f : -0.035f))
             bestAction = 2; // Thrust Left
-        else if (vxErr > 0.035f)
+        else if (vxErr > (insidePad && height < 0.12f ? 0.055f : 0.035f))
             bestAction = 3; // Thrust Right
         else if (Vy > desiredVy)
             bestAction = 1; // Main Thrust

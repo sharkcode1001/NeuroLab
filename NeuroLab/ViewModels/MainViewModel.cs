@@ -743,7 +743,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             EcosystemEnvironment eco => $"Gen: {eco.Generation}  |  Offspring: {eco.OffspringCount}  |  Best: {eco.BestSurvivalSteps}",
             DodgeEnvironment dg => $"Orbs: {dg.OrbsCollected} (Best: {dg.BestOrbs})  |  Waves: {dg.WavesCleared}  |  {dg.LastOutcomeSummary}",
             DroneEnvironment dr => $"Gates: {dr.GatesCleared} (Best: {dr.BestGates})  |  Step: {dr.StepCount}  |  {dr.LastOutcomeSummary}",
-            LanderEnvironment ld => $"Landings: {ld.LandingsCount}/{ld.AttemptsCount}  |  Fuel: {ld.Fuel * 100:F0}%  |  {ld.LastOutcomeSummary}",
+            LanderEnvironment ld => $"Landings: {ld.LandingsCount}/{ld.AttemptsCount}  |  Score: {ld.CurrentScore:F0}  |  Fuel: {ld.Fuel * 100:F0}%  |  {ld.LastOutcomeSummary}",
             BattleRoyaleEnvironment br => $"Match #{br.MatchNumber}  |  Alive: {br.AliveCount}/{br.ActiveBotCount}  |  Winner: {br.LastWinner}",
             InfiltratorEnvironment inf => $"Mission #{inf.MissionNumber}  |  Win: {inf.MissionsCleared}/{inf.TotalCompletedMissions} ({(inf.TotalCompletedMissions > 0 ? (inf.MissionsCleared * 100.0 / inf.TotalCompletedMissions) : 0):F1}%)  |  {inf.LastDefeatReason}",
             _ => ""

@@ -305,14 +305,14 @@ public sealed class TrainingController
                         break;
                     }
                 }
-                else if (env is not RacerEnvironment && env is not CatchEnvironment && env is not EcosystemEnvironment && env is not DroneEnvironment && env is not BattleRoyaleEnvironment && env is not InfiltratorEnvironment && safetySteps > 1200)
+                else if (env is not RacerEnvironment && env is not CatchEnvironment && env is not EcosystemEnvironment && env is not DroneEnvironment && env is not BattleRoyaleEnvironment && env is not InfiltratorEnvironment && env is not LanderEnvironment && safetySteps > 1200)
                 {
                     env.Reset();
                     ResetEpisodeAccumulators();
                     completed++;
                     safetySteps = 0;
                 }
-                else if ((env is RacerEnvironment || env is CatchEnvironment || env is EcosystemEnvironment || env is DroneEnvironment || env is BattleRoyaleEnvironment || env is InfiltratorEnvironment) && safetySteps > 6000)
+                else if ((env is RacerEnvironment || env is CatchEnvironment || env is EcosystemEnvironment || env is DroneEnvironment || env is BattleRoyaleEnvironment || env is InfiltratorEnvironment || env is LanderEnvironment) && safetySteps > 6000)
                 {
                     // Only cap headless batch training if an agent survives 6000+ steps
                     env.Reset();

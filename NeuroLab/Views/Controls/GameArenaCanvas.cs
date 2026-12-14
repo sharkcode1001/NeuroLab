@@ -1250,6 +1250,29 @@ public sealed class GameArenaCanvas : FrameworkElement
         double ly = offY + lander.Y * size;
         double shipR = Math.Max(11, size * 0.024);
 
+        // 5 downward raycast sensors (120° fan below lander: cyan=pad, amber/red=ground)
+        if (!lander.Landed && !lander.Crashed)
+        {
+            for (int r = 0; r < lander.LastRayHits.Length; r++)
+            {
+                var (hx, hy, prox, hitPad) = lander.LastRayHits[r];
+                if (hx == 0f && hy == 0f) continue;
+                var rayColor = hitPad
+                    ? Color.FromArgb(200, 34, 211, 238)
+                    : (prox > 0.55f
+                        ? Color.FromArgb(180, 248, 113, 113)
+                        : (prox > 0.15f ? Color.FromArgb(150, 251, 191, 36) : Color.FromArgb(75, 52, 211, 153)));
+                var rayPen = new Pen(new SolidColorBrush(rayColor), (hitPad || prox > 0.15f) ? 1.5 : 1.0)
+                {
+                    DashStyle = DashStyles.Dash
+                };
+                var hitPt = new Point(offX + hx * size, offY + hy * size);
+                dc.DrawLine(rayPen, new Point(lx, ly), hitPt);
+                if (prox > 0f)
+                    dc.DrawEllipse(new SolidColorBrush(rayColor), null, hitPt, hitPad ? 3.0 : 2.5, hitPad ? 3.0 : 2.5);
+            }
+        }
+
         dc.PushTransform(new RotateTransform(lander.Angle * 180.0 / Math.PI, lx, ly));
 
         // Main thruster flame

@@ -36,8 +36,8 @@
                         <TextBlock Text="103KNN NeuroLab" FontSize="19" FontWeight="Bold" Foreground="{StaticResource TextPrimary}"/>
                         <TextBlock Text="EXPERIMENTAL TESTBED • ENVIRONMENTS SUBJECT TO CHANGE" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource AccentCyan}"/>
                     </StackPanel>
-                    <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="12" Padding="10,4" Margin="18,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="Bold" Foreground="#34D399"/>
+                    <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="12" Padding="10,4" Margin="18,0,0,0" MinWidth="165" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="Bold" Foreground="#34D399" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     </Border>
                     <Button x:Name="RecordGifButton"
                             Click="RecordGifButton_Click"
@@ -49,13 +49,13 @@
 
                 <!-- KPI CARDS -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
-                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14,6" Margin="6,0">
+                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14,6" Margin="6,0" MinWidth="84">
                         <StackPanel>
                             <TextBlock Text="EPISODES" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
                             <TextBlock Text="{Binding EpisodesText}" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextPrimary}"/>
                         </StackPanel>
                     </Border>
-                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14,6" Margin="6,0">
+                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14,6" Margin="6,0" MinWidth="168">
                         <StackPanel>
                             <TextBlock Text="SUCCESS RATE (ROLLING | GLOBAL)" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
                             <StackPanel Orientation="Horizontal">
@@ -65,13 +65,13 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14,6" Margin="6,0">
+                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14,6" Margin="6,0" MinWidth="104">
                         <StackPanel>
                             <TextBlock Text="TRAINING LOSS" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
                             <TextBlock Text="{Binding TrainingLossText}" FontSize="17" FontWeight="Bold" Foreground="#FBBF24"/>
                         </StackPanel>
                     </Border>
-                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14,6" Margin="6,0">
+                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14,6" Margin="6,0" MinWidth="142">
                         <StackPanel>
                             <TextBlock Text="LIF SPIKES / LATENCY" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
                             <StackPanel Orientation="Horizontal">
@@ -81,7 +81,7 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,6" Margin="5,0">
+                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,6" Margin="5,0" MinWidth="136">
                         <StackPanel>
                             <TextBlock Text="103KNN (TIME / MEM)" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
                             <StackPanel Orientation="Horizontal">
@@ -91,7 +91,7 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,6" Margin="5,0">
+                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,6" Margin="5,0" MinWidth="128">
                         <StackPanel>
                             <TextBlock Text="APP (CPU / RAM)" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
                             <StackPanel Orientation="Horizontal">
@@ -241,9 +241,19 @@
                                         <Button Grid.Column="1" Content="🎯 Evaluate" Command="{Binding EvaluateBatchCommand}" Style="{StaticResource NeuroButton}" Padding="6,4" Margin="2,0,0,0"/>
                                     </Grid>
 
-                                    <!-- Cancel Headless Button (visible when busy) -->
-                                    <Button Content="⏹ Stop / Abort Batch" Command="{Binding CancelHeadlessCommand}" Style="{StaticResource DangerButton}" Padding="5,4" Margin="0,0,0,4"
-                                            Visibility="{Binding IsBusyHeadless, Converter={StaticResource BoolToVis}}"/>
+                                    <!-- Cancel Headless Button (Hidden when idle so layout never jumps) -->
+                                    <Button Content="⏹ Stop / Abort Batch" Command="{Binding CancelHeadlessCommand}" Padding="5,4" Margin="0,0,0,4">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource DangerButton}">
+                                                <Setter Property="Visibility" Value="Hidden"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsBusyHeadless}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
 
                                     <!-- Early Stopping Option -->
                                     <CheckBox Content="Stop if Win ≥" IsChecked="{Binding EnableEarlyStopping}" Foreground="{StaticResource TextPrimary}" FontSize="10" Margin="0,1,0,2"/>
@@ -316,16 +326,10 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <DockPanel Grid.Row="0" Margin="0,0,0,10">
-                        <StackPanel>
-                            <TextBlock Text="{Binding CurrentGame.DisplayName}" FontSize="18" FontWeight="Bold"/>
-                            <TextBlock Text="{Binding CurrentGame.Description}" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
-                        </StackPanel>
-                        <Border DockPanel.Dock="Right" Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}"
-                                BorderThickness="1" CornerRadius="6" Padding="12,6" VerticalAlignment="Center" HorizontalAlignment="Right">
-                            <TextBlock Text="{Binding ScoreSummaryText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource AccentCyan}"/>
-                        </Border>
-                    </DockPanel>
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <TextBlock Text="{Binding CurrentGame.DisplayName}" FontSize="18" FontWeight="Bold"/>
+                        <TextBlock Text="{Binding CurrentGame.Description}" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
+                    </StackPanel>
 
                     <controls:GameArenaCanvas x:Name="ArenaCanvas" Grid.Row="1"/>
 
@@ -391,7 +395,7 @@
 
                             <!-- Lander Controls -->
                             <StackPanel Orientation="Horizontal" Visibility="{Binding IsLanderSelected, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Actions: Coast, Main Thrust, Thrust Left/Right  |  Soft touchdown: on green pad, |Vy| ≤ 0.17, |Vx| ≤ 0.14"
+                                <TextBlock Text="Actions: Coast, Main Thrust, Thrust Left/Right  |  Soft touchdown: on green pad, |Vy| ≤ 0.11, |Vx| ≤ 0.09"
                                            Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/>
                             </StackPanel>
 
