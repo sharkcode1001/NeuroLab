@@ -22,15 +22,14 @@ public sealed class LanderEnvironment : IGameEnvironment
     public string Id => "lander";
     public string DisplayName => "NeuroLander";
     public string Description => "Autonomous lunar rocket landing: align over the pad, brake descent, and touch down softly.";
-    public int InputDim => 20;
+    public int InputDim => 14;
     public int OutputDim => 4;
 
     public string[] InputLabels { get; } =
     {
-        "PadLeft", "PadRight", "PadHeight", "GroundAlt",
-        "GndRayFL", "GndRayL", "GndRayC", "GndRayR", "GndRayFR",
-        "PadRayFL", "PadRayL", "PadRayC", "PadRayR", "PadRayFR",
-        "VelLeft", "VelRight", "VelDown", "VelUp", "BrakeNeed", "Fuel"
+        "Gnd-45", "Gnd-22", "Gnd0", "Gnd+22", "Gnd+45",
+        "Pad-45", "Pad-22", "Pad0", "Pad+22", "Pad+45",
+        "VelLeft", "VelRight", "VelDown", "Fuel"
     };
 
     public string[] ActionLabels { get; } =
@@ -183,50 +182,26 @@ public sealed class LanderEnvironment : IGameEnvironment
     {
         // Unipolar channels [0, 1] so TTFS encoding fires earliest for urgent directions
         // (avoids 0.5-centered encoding where far-left = 0.0 produces zero spikes)
-        float padLeft = Math.Clamp((X - PadX) * 2.2f, 0f, 1f);
-        float padRight = Math.Clamp((PadX - X) * 2.2f, 0f, 1f);
-        float padHeight = Math.Clamp((PadY - Y) / 0.85f, 0f, 1f);
-        float groundAlt = Math.Clamp((SampleTerrainY(X) - Y) / 0.85f, 0f, 1f);
-
-        // 5 downward raycast sensors spanning 120 degrees (-60°, -30°, 0°, +30°, +60°)
+        // 5 downward raycast sensors spanning 90 degrees (-45°, -22.5°, 0°, +22.5°, +45°)
         // Split into Ground/Obstacle proximity vs Landing Pad proximity
-        const float deg60 = MathF.PI / 3f;
-        const float deg30 = MathF.PI / 6f;
-        float[] angles = { deg60, deg30, 0f, -deg30, -deg60 };
-        float gndFL = 0f, gndL = 0f, gndC = 0f, gndR = 0f, gndFR = 0f;
-        float padFL = 0f, padL = 0f, padC = 0f, padR = 0f, padFR = 0f;
+        const float deg22_5 = MathF.PI / 8f;
+        float[] angles = { 2f * deg22_5, deg22_5, 0f, -deg22_5, -2f * deg22_5 };
+        var state = new float[14];
 
         for (int i = 0; i < 5; i++)
         {
             float prox = CastDownwardRay(angles[i], out float hx, out float hy, out bool hitPad);
             LastRayHits[i] = (hx, hy, prox, hitPad);
-            float gVal = (prox > 0f && !hitPad) ? prox : 0f;
-            float pVal = (prox > 0f && hitPad) ? prox : 0f;
-            switch (i)
-            {
-                case 0: gndFL = gVal; padFL = pVal; break;
-                case 1: gndL = gVal;  padL = pVal;  break;
-                case 2: gndC = gVal;  padC = pVal;  break;
-                case 3: gndR = gVal;  padR = pVal;  break;
-                case 4: gndFR = gVal; padFR = pVal; break;
-            }
+            state[i] = (prox > 0f && !hitPad) ? prox : 0f;
+            state[5 + i] = (prox > 0f && hitPad) ? prox : 0f;
         }
 
-        float velLeft = Math.Clamp(-Vx / MaxSafeVx, 0f, 1f);
-        float velRight = Math.Clamp(Vx / MaxSafeVx, 0f, 1f);
-        float velDown = Math.Clamp(Vy / MaxSafeVy, 0f, 1f);
-        float velUp = Math.Clamp(-Vy / MaxSafeVy, 0f, 1f);
-        float desiredVy = 0.035f + MathF.Min(padHeight, groundAlt) * 0.13f;
-        float brakeNeed = Math.Clamp((Vy - desiredVy) / (MaxSafeVy * 0.65f), 0f, 1f);
-        float fuel = Math.Clamp(Fuel, 0f, 1f);
+        state[10] = Math.Clamp(-Vx / MaxSafeVx, 0f, 1f); // VelLeft
+        state[11] = Math.Clamp(Vx / MaxSafeVx, 0f, 1f);  // VelRight
+        state[12] = Math.Clamp(Vy / MaxSafeVy, 0f, 1f);  // VelDown
+        state[13] = Math.Clamp(Fuel, 0f, 1f);            // Fuel
 
-        return new[]
-        {
-            padLeft, padRight, padHeight, groundAlt,
-            gndFL, gndL, gndC, gndR, gndFR,
-            padFL, padL, padC, padR, padFR,
-            velLeft, velRight, velDown, velUp, brakeNeed, fuel
-        };
+        return state;
     }
 
     public StepOutcome Step(int action)
@@ -251,7 +226,7 @@ public sealed class LanderEnvironment : IGameEnvironment
         {
             MainThrustActive = true;
             Vy -= mainThrust * dt;
-            Fuel = MathF.Max(0f, Fuel - 0.0040f);
+            Fuel = MathF.Max(0f, Fuel - 0.0020f);
         }
         else if (action == 2 && Fuel > 0f)
         {
@@ -260,7 +235,7 @@ public sealed class LanderEnvironment : IGameEnvironment
             targetAngle = -0.19f;
             Vx -= sideThrust * dt;
             Vy -= mainThrust * 0.82f * dt;
-            Fuel = MathF.Max(0f, Fuel - 0.0045f);
+            Fuel = MathF.Max(0f, Fuel - 0.00225f);
         }
         else if (action == 3 && Fuel > 0f)
         {
@@ -269,7 +244,7 @@ public sealed class LanderEnvironment : IGameEnvironment
             targetAngle = 0.19f;
             Vx += sideThrust * dt;
             Vy -= mainThrust * 0.82f * dt;
-            Fuel = MathF.Max(0f, Fuel - 0.0045f);
+            Fuel = MathF.Max(0f, Fuel - 0.00225f);
         }
 
         // Smooth SAS attitude stabilization toward targetAngle
