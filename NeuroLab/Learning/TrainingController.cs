@@ -208,22 +208,45 @@ public sealed class TrainingController
         var tdTargets = new float[transitions.Length][];
         float oracleWeight = Config.UseGuidedLearning ? Config.OracleWeight : 0f;
 
+        var needCurIdx = new List<int>(transitions.Length);
+        var needCurStates = new List<float[]>(transitions.Length);
+        var needNextIdx = new List<int>(transitions.Length);
+        var needNextStates = new List<float[]>(transitions.Length);
+
         for (int i = 0; i < transitions.Length; i++)
         {
             var tr = transitions[i];
             tdInputs[i] = tr.State;
-
             if (tr.NextState == null)
             {
                 tdTargets[i] = tr.TargetOutput;
                 continue;
             }
-
-            var currentQ = _adapter.Predict(tr.State).Outputs;
-            float maxNextQ = 0.5f;
+            needCurIdx.Add(i);
+            needCurStates.Add(tr.State);
             if (!tr.Done && tr.NextState.Length == tr.State.Length)
             {
-                var nextQ = _adapter.Predict(tr.NextState).Outputs;
+                needNextIdx.Add(i);
+                needNextStates.Add(tr.NextState);
+            }
+        }
+
+        float[][] curQs = needCurStates.Count > 0 ? _adapter.PredictBatch(needCurStates.ToArray()) : Array.Empty<float[]>();
+        float[][] nextQs = needNextStates.Count > 0 ? _adapter.PredictBatch(needNextStates.ToArray()) : Array.Empty<float[]>();
+
+        var nextQByTransition = new float[transitions.Length][];
+        for (int k = 0; k < needNextIdx.Count; k++)
+            nextQByTransition[needNextIdx[k]] = nextQs[k];
+
+        for (int k = 0; k < needCurIdx.Count; k++)
+        {
+            int i = needCurIdx[k];
+            var tr = transitions[i];
+            var currentQ = curQs[k];
+            float maxNextQ = 0.5f;
+            var nextQ = nextQByTransition[i];
+            if (nextQ != null && nextQ.Length > 0)
+            {
                 maxNextQ = nextQ[0];
                 for (int a = 1; a < nextQ.Length; a++)
                     if (nextQ[a] > maxNextQ) maxNextQ = nextQ[a];

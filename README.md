@@ -2,17 +2,17 @@
 
 ![.NET](https://img.shields.io/badge/.NET-10.0%20Windows-purple)
 ![WPF](https://img.shields.io/badge/UI-WPF%20Desktop-0E7490)
-![Engine](https://img.shields.io/badge/103KNN.Neuromorphic-1.0.1--alpha.2-22D3EE)
+![Engine](https://img.shields.io/badge/103KNN.Neuromorphic-1.0.1--alpha.6-22D3EE)
 ![Build](https://github.com/sharkcode1001/NeuroLab/actions/workflows/build.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-GPLv3%20%2F%20Commercial-blue)
 
 **An interactive .NET 10 WPF laboratory of 11 real-time experimental game & simulation environments powered by the pure C# [`103KNN.Neuromorphic`](https://github.com/sharkcode1001/103KNN) Spiking Neural Network (SNN) engine.**
 
-`NeuroLab` is designed as a public experimental showcase for `103KNN.Neuromorphic`: you can watch spiking neural networks learn live in 2D arenas, run fast headless batch training/evaluation, inspect real-time LIF spikes and synaptic weights, tweak arbitrary network topologies and neuromorphic hyperparameters, and save/load trained `.json` checkpoints.
+`NeuroLab` is designed as a public experimental showcase for `103KNN.Neuromorphic`: you can watch spiking neural networks learn live in 2D arenas, run fast headless batch training/evaluation, inspect real-time LIF spikes and synaptic weights, tweak arbitrary network topologies and neuromorphic hyperparameters, and save/load trained `.json` or compact `.103k` binary checkpoints.
 
 ---
 
-> ⚠️ **EXPERIMENTAL LABORATORY (`103KNN.Neuromorphic 1.0.1-alpha.2`) — SUBJECT TO CHANGE**
+> ⚠️ **EXPERIMENTAL LABORATORY (`103KNN.Neuromorphic 1.0.1-alpha.6`) — SUBJECT TO CHANGE**
 >
 > This repository is an experimental testbed for the `103KNN.Neuromorphic` pre-release engine across 11 interactive environments. **Most game environments, sensors, reward shaping, physics, and scoring rules are under active iteration and subject to change** as experiments evolve.
 >
@@ -42,7 +42,7 @@
   - **Headless Batch Training & Evaluation**: run `+25`, `+50`, `+100`, `+250`, or custom episode counts asynchronously with optional early stopping (`Stop if Win ≥ target%`).
   - **SNN Regime Controls**: toggle **Live Training (STDP + Replay)**, **Oracle-Guided (Teacher)** bootstrapping with adjustable teacher weight, **Annealing ε** exploration decay, and **Strict Spiking SNN** mode.
   - **Custom Topology & Hyperparameters**: edit Hidden Layers (e.g. `32, 16` or `64, 32, 16`), Learning Rate, STDP Rate, Batch Size, Threshold ($V_{\text{th}}$), Membrane Decay ($\lambda$), and Exploration ($\varepsilon$), then click **Apply & Rebuild**.
-  - **Model Persistence**: save and load trained 103KNN network checkpoints (`.json`).
+  - **Model Persistence**: save and load trained 103KNN network checkpoints (`.json` and compact binary `.103k`).
 
 ---
 
@@ -135,6 +135,12 @@ dotnet run --project NeuroLab/NeuroLab.csproj -c Release
 ## Related Repository
 
 - **[103KNN](https://github.com/sharkcode1001/103KNN)** — The core pure-C# neuromorphic engine (`103KNN.Neuromorphic.Core`, `Tasks`, `Recurrent`, `Convolutional`, `Reservoir`), multi-architecture WPF studio, benchmarks, and scientific papers.
+
+---
+
+## Development Note
+
+AI coding assistants were used to accelerate implementation and refactoring; the architecture design, experimental methodology, and verification through reproducible tests and benchmarks remain the responsibility of the author.
 
 ---
 

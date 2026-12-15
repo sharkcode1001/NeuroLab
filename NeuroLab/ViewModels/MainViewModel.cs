@@ -697,6 +697,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                 _explorationRate = _controller.Config.ExplorationRate;
                 OnPropertyChanged(nameof(ExplorationRate));
             }
+            VisualsUpdated?.Invoke();
         });
 
         double? stopTarget = (train && EnableEarlyStopping) ? TargetSuccessRate : null;

@@ -229,13 +229,38 @@ public sealed class Engine103KnnAdapter : IDisposable
         {
             if (_network == null)
                 throw new InvalidOperationException("No initialized network to save.");
-            NeuromorphicModelPersistence.SaveCheckpoint(_network, baseFilePath);
+            if (baseFilePath.EndsWith(".103k", StringComparison.OrdinalIgnoreCase))
+                NeuromorphicModelPersistence.SaveBinaryCheckpoint(_network, baseFilePath);
+            else
+                NeuromorphicModelPersistence.SaveCheckpoint(_network, baseFilePath);
+        }
+    }
+
+    public float[][] PredictBatch(float[][] inputs)
+    {
+        lock (_sync)
+        {
+            if (_network == null)
+                throw new InvalidOperationException("No initialized network.");
+            return _network.PredictBatch(inputs);
+        }
+    }
+
+    public FrozenNeuromorphicNetwork CreateFrozenEvaluator()
+    {
+        lock (_sync)
+        {
+            if (_network == null)
+                throw new InvalidOperationException("No initialized network.");
+            return _network.Freeze();
         }
     }
 
     public void LoadModel(string baseFilePath, int? expectedInputDim = null, int? expectedOutputDim = null)
     {
-        var loaded = NeuromorphicModelPersistence.Load(baseFilePath);
+        var loaded = baseFilePath.EndsWith(".103k", StringComparison.OrdinalIgnoreCase)
+            ? NeuromorphicModelPersistence.LoadBinary(baseFilePath)
+            : NeuromorphicModelPersistence.Load(baseFilePath);
         var topo = new List<int>();
         int neurons = 0;
         int synapses = 0;

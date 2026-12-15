@@ -251,4 +251,47 @@ public sealed class EnvironmentSmokeTests
         }
         Assert.True(ctrl.Config.OracleWeight < 0.85f || eval.TotalEpisodes == 0);
     }
+
+    [Fact]
+    public void Alpha6_Binary103k_FrozenEvaluator_PredictBatch_And_EventNetwork_Work()
+    {
+        using var adapter = new Engine103KnnAdapter();
+        adapter.Initialize(6, new[] { 16, 8 }, 3);
+        var s0 = new[] { 0.2f, 0.8f, 0.1f, 0.5f, 0.3f, 0.9f };
+        var s1 = new[] { 0.7f, 0.1f, 0.6f, 0.2f, 0.8f, 0.4f };
+
+        float[][] batch = adapter.PredictBatch(new[] { s0, s1 });
+        Assert.Equal(2, batch.Length);
+        Assert.Equal(3, batch[0].Length);
+
+        using var frozen = adapter.CreateFrozenEvaluator();
+        var fDest = new float[3];
+        frozen.Predict(s0, fDest);
+        for (int k = 0; k < 3; k++)
+            Assert.Equal(batch[0][k], fDest[k], 5);
+
+        string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"neurolab_a6_{Guid.NewGuid():N}.103k");
+        try
+        {
+            adapter.SaveModel(path);
+            using var reloaded = new Engine103KnnAdapter();
+            reloaded.LoadModel(path, expectedInputDim: 6, expectedOutputDim: 3);
+            float[] afterLoad = reloaded.Predict(s0).Outputs;
+            for (int k = 0; k < 3; k++)
+                Assert.Equal(batch[0][k], afterLoad[k], 5);
+        }
+        finally
+        {
+            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+        }
+
+        // Verify alpha.6 GradedEvent + FrozenEventModel from NuGet package
+        var maps = new List<_103KNN.Neuromorphic.Training.NeuromorphicLayerMap> { new(4, 8), new(8, 2) };
+        using var evNet = new _103KNN.Neuromorphic.Training.NeuromorphicEventNetwork(maps, seed: 103);
+        var frozenEv = evNet.FreezeTemporal();
+        var st = frozenEv.CreateState();
+        var evOut = new float[2];
+        frozenEv.PredictEvents(st, new[] { new _103KNN.Neuromorphic.Core.GradedEvent(0, 0.1f, 0.9f, 1) }, evOut, out var m);
+        Assert.Equal(1, m.EventsProcessed);
+    }
 }

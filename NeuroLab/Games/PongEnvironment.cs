@@ -135,10 +135,10 @@ public sealed class PongEnvironment : IGameEnvironment
         }
         else
         {
-            // Smart sparring bot on the left
+            // Competitive sparring bot on the left (allows trained AI to score)
             float target = BallVx < 0f ? BallY : 0.5f;
-            if (target < LeftPaddleY - 0.02f) LeftPaddleY -= PaddleSpeed * 0.85f;
-            else if (target > LeftPaddleY + 0.02f) LeftPaddleY += PaddleSpeed * 0.85f;
+            if (target < LeftPaddleY - 0.025f) LeftPaddleY -= PaddleSpeed * 0.55f;
+            else if (target > LeftPaddleY + 0.025f) LeftPaddleY += PaddleSpeed * 0.55f;
         }
         LeftPaddleY = Math.Clamp(LeftPaddleY, PaddleHeight * 0.5f, 1f - PaddleHeight * 0.5f);
 
@@ -204,7 +204,7 @@ public sealed class PongEnvironment : IGameEnvironment
                 AiMisses++;
                 reward -= 5.0f;
                 episodeEnded = true;
-                isSuccess = false;
+                isSuccess = RallyHits >= 3;
             }
         }
 
