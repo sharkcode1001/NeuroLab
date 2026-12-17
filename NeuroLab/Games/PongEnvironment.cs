@@ -28,6 +28,8 @@ public sealed class PongEnvironment : IGameEnvironment
     public float PaddleSpeed { get; } = 0.022f;
 
     public float SpeedMultiplier { get; set; } = 1.0f;
+    public float BotSpeedFactor { get; set; } = 0.55f;
+    public bool CountRallyAsSuccessOnLoss { get; set; } = true;
     public bool HumanControlsLeft { get; set; } = false;
     public int HumanMoveDirection { get; set; } = 0; // -1 Up, +1 Down, 0 Stay
 
@@ -137,8 +139,8 @@ public sealed class PongEnvironment : IGameEnvironment
         {
             // Competitive sparring bot on the left (allows trained AI to score)
             float target = BallVx < 0f ? BallY : 0.5f;
-            if (target < LeftPaddleY - 0.025f) LeftPaddleY -= PaddleSpeed * 0.55f;
-            else if (target > LeftPaddleY + 0.025f) LeftPaddleY += PaddleSpeed * 0.55f;
+            if (target < LeftPaddleY - 0.025f) LeftPaddleY -= PaddleSpeed * BotSpeedFactor;
+            else if (target > LeftPaddleY + 0.025f) LeftPaddleY += PaddleSpeed * BotSpeedFactor;
         }
         LeftPaddleY = Math.Clamp(LeftPaddleY, PaddleHeight * 0.5f, 1f - PaddleHeight * 0.5f);
 
@@ -204,7 +206,7 @@ public sealed class PongEnvironment : IGameEnvironment
                 AiMisses++;
                 reward -= 5.0f;
                 episodeEnded = true;
-                isSuccess = RallyHits >= 3;
+                isSuccess = CountRallyAsSuccessOnLoss && RallyHits >= 3;
             }
         }
 

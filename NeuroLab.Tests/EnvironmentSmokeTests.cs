@@ -294,4 +294,128 @@ public sealed class EnvironmentSmokeTests
         frozenEv.PredictEvents(st, new[] { new _103KNN.Neuromorphic.Core.GradedEvent(0, 0.1f, 0.9f, 1) }, evOut, out var m);
         Assert.Equal(1, m.EventsProcessed);
     }
+
+    [Fact]
+    public void MultiSample_PredictBatch_Frozen_And_103k_Match_Predict_And_TdIsOrderInvariant()
+    {
+        using var adapter = new Engine103KnnAdapter();
+        adapter.Initialize(6, new[] { 24, 12 }, 3, seed: 103);
+        var rng = new Random(2026);
+        const int n = 50;
+        var samples = new float[n][];
+        for (int i = 0; i < n; i++)
+        {
+            samples[i] = new float[6];
+            for (int d = 0; d < 6; d++) samples[i][d] = (float)rng.NextDouble();
+        }
+
+        var singlePreds = new float[n][];
+        for (int i = 0; i < n; i++)
+            singlePreds[i] = adapter.Predict(samples[i]).Outputs;
+
+        float[][] batchPreds = adapter.PredictBatch(samples);
+        using var frozen = adapter.CreateFrozenEvaluator();
+        var fDest = new float[3];
+
+        for (int i = 0; i < n; i++)
+        {
+            for (int k = 0; k < 3; k++)
+                Assert.Equal(singlePreds[i][k], batchPreds[i][k], 5);
+
+            frozen.Predict(samples[i], fDest);
+            for (int k = 0; k < 3; k++)
+                Assert.Equal(singlePreds[i][k], fDest[k], 5);
+        }
+
+        // Verify temporal state assumption for TD: predicting sample[0] after many other samples matches predicting it standalone
+        float[] afterMany = adapter.Predict(samples[0]).Outputs;
+        for (int k = 0; k < 3; k++)
+            Assert.Equal(singlePreds[0][k], afterMany[k], 5);
+
+        // Verify .103k roundtrip on all 50 samples
+        string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"neurolab_50_{Guid.NewGuid():N}.103k");
+        try
+        {
+            adapter.SaveModel(path);
+            using var reloaded = new Engine103KnnAdapter();
+            reloaded.LoadModel(path, expectedInputDim: 6, expectedOutputDim: 3);
+            float[][] reloadedBatch = reloaded.PredictBatch(samples);
+            for (int i = 0; i < n; i++)
+                for (int k = 0; k < 3; k++)
+                    Assert.Equal(singlePreds[i][k], reloadedBatch[i][k], 5);
+        }
+        finally
+        {
+            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Pong_BotDifficulty_And_SuccessDefinition_Are_Independent()
+    {
+        var pong = new PongEnvironment
+        {
+            BotSpeedFactor = 0.85f,
+            CountRallyAsSuccessOnLoss = false
+        };
+        pong.Reset(103);
+        Assert.Equal(0.85f, pong.BotSpeedFactor);
+        Assert.False(pong.CountRallyAsSuccessOnLoss);
+    }
+
+    [Fact]
+    public void Lander_LateralPadSensors_And_NonSaturatingTdTargets_Work()
+    {
+        var lander = new LanderEnvironment();
+        lander.Reset(103);
+        Assert.Equal(17, lander.InputDim);
+        Assert.Equal(17, lander.InputLabels.Length);
+        float[] state = lander.GetState();
+        Assert.Equal(17, state.Length);
+        Assert.All(state, v => Assert.InRange(v, 0f, 1f));
+        Assert.Equal(5, lander.LastRayHits.Length);
+
+        // Verify lateral pad direction is observable even outside the downward cone
+        // PadLeft is index 14, PadRight is index 15
+        bool hasLateralSignal = state[14] > 0f || state[15] > 0f || MathF.Abs(lander.PadX - lander.X) < 1e-4f;
+        Assert.True(hasLateralSignal);
+
+        // Verify TD targets preserve reward magnitude ordering (+160 > +80 > -14 > -50)
+        float[] curQ = { 0.5f, 0.5f, 0.5f, 0.5f };
+        float t160 = RewardSystem.BuildTdTargetVector(4, curQ, 1, 160f, 0f, true, 0.95f)[1];
+        float t80 = RewardSystem.BuildTdTargetVector(4, curQ, 1, 80f, 0f, true, 0.95f)[1];
+        float tm14 = RewardSystem.BuildTdTargetVector(4, curQ, 1, -14f, 0f, true, 0.95f)[1];
+        float tm50 = RewardSystem.BuildTdTargetVector(4, curQ, 1, -50f, 0f, true, 0.95f)[1];
+
+        Assert.True(t160 > t80, $"Expected t160 ({t160}) > t80 ({t80})");
+        Assert.True(t80 > tm14, $"Expected t80 ({t80}) > tm14 ({tm14})");
+        Assert.True(tm14 > tm50, $"Expected tm14 ({tm14}) > tm50 ({tm50})");
+    }
+
+    [Fact]
+    public void Lander_Penalties_Are_Graded_By_Severity()
+    {
+        // Level 1: On-pad near-miss (slightly fast) < violent on-pad crash
+        float mildOnPad = LanderEnvironment.ComputeOnPadCrashPenalty(0.01f, 0.02f, 0.13f, 0.05f);
+        float hardOnPad = LanderEnvironment.ComputeOnPadCrashPenalty(0.08f, 0.25f, 0.35f, 0.90f);
+        Assert.True(mildOnPad < hardOnPad, $"Expected mildOnPad ({mildOnPad}) < hardOnPad ({hardOnPad})");
+        Assert.InRange(mildOnPad, 8f, 15f);
+
+        // Level 2: Gentle miss just outside pad < far high-speed miss
+        float nearMiss = LanderEnvironment.ComputeMissPadPenalty(0.02f, 0.02f, 0.06f, 0.05f);
+        float farCrash = LanderEnvironment.ComputeMissPadPenalty(0.40f, 0.30f, 0.35f, 0.90f);
+        Assert.True(nearMiss < farCrash, $"Expected nearMiss ({nearMiss}) < farCrash ({farCrash})");
+        Assert.True(mildOnPad < nearMiss, $"Expected mildOnPad ({mildOnPad}) < nearMiss ({nearMiss})");
+
+        // Level 3: Out of fuel near pad < out of fuel high & far
+        float fuelNear = LanderEnvironment.ComputeOutOfFuelPenalty(0.03f, 0.10f);
+        float fuelFar = LanderEnvironment.ComputeOutOfFuelPenalty(0.45f, 0.75f);
+        Assert.True(fuelNear < fuelFar, $"Expected fuelNear ({fuelNear}) < fuelFar ({fuelFar})");
+
+        // Level 4: Out of bounds is more severe than gentle misses, and ceiling/fast exit is worst
+        float oobSideSlow = LanderEnvironment.ComputeOutOfBoundsPenalty(0.05f, 0.02f, hitCeiling: false);
+        float oobCeilingFast = LanderEnvironment.ComputeOutOfBoundsPenalty(0.20f, -0.35f, hitCeiling: true);
+        Assert.True(nearMiss < oobSideSlow, $"Expected nearMiss ({nearMiss}) < oobSideSlow ({oobSideSlow})");
+        Assert.True(oobSideSlow < oobCeilingFast, $"Expected oobSideSlow ({oobSideSlow}) < oobCeilingFast ({oobCeilingFast})");
+    }
 }
