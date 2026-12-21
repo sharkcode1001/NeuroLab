@@ -179,6 +179,9 @@ public sealed class GameArenaCanvas : FrameworkElement
                 case NeuroGateEnvironment gate:
                     RenderGate(dc, gate, w, h);
                     break;
+                case NeuroMeteorEnvironment meteor:
+                    RenderMeteor(dc, meteor, w, h);
+                    break;
             }
         }
     }
@@ -2110,6 +2113,165 @@ public sealed class GameArenaCanvas : FrameworkElement
                 ? $"✓ SAFE PASSAGE!  Door {res.GameClass + 1} opened — {env.ActionLabels[res.GameClass]}"
                 : $"✗ LASER HIT!  Ship chose Door {res.PredictedK3 + 1}, open was Door {res.GameClass + 1} ({env.ActionLabels[res.GameClass]})")
             : "Watch the 3 beacon flashes (TOP/MID/BOT order + early/late) — ship aims for the safe door!";
+        dc.DrawText(new FormattedText(status, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 12.2,
+            env.IsImpactFlash ? (env.LastWaveWon ? EmeraldBrush : CoralBrush) : RoyaleHistTextBrush, dpi), new Point(22, h - 29));
+    }
+
+    private void RenderMeteor(DrawingContext dc, NeuroMeteorEnvironment env, double w, double h)
+    {
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var res = env.LastResult;
+
+        // Parallax starfield
+        var starDim = new SolidColorBrush(Color.FromArgb(120, 203, 213, 225));
+        var starBright = new SolidColorBrush(Color.FromArgb(200, 226, 232, 240));
+        for (int s = 0; s < 36; s++)
+        {
+            double speed = 0.6 + (s % 4) * 0.55;
+            double sx = w - ((env.ScrollOffset * speed + s * 173.1) % Math.Max(w, 1));
+            double sy = 56 + ((s * 67.3) % Math.Max(h - 90, 40));
+            double sr = (s % 3 == 0) ? 2.0 : 1.1;
+            dc.DrawEllipse(s % 2 == 0 ? starBright : starDim, null, new Point(sx, sy), sr, sr);
+        }
+
+        // Top HUD
+        dc.DrawRoundedRectangle(RoyaleHudBg, BorderPen, new Rect(12, 10, w - 24, 36), 8, 8);
+        string accTxt = env.LastEvalK3 > 0 ? $"{env.LastEvalK3 * 100:F1}%" : $"{env.Core.RollingAccuracyK3 * 100:F1}%";
+        string k1Txt = env.LastEvalK1 > 0 ? $"{env.LastEvalK1 * 100:F1}%" : $"{env.Core.RollingAccuracyK1 * 100:F1}%";
+        string shufTxt = env.LastEvalShuffle > 0 ? $"{env.LastEvalShuffle * 100:F1}%" : "—";
+        string hud = $"☄ NeuroMeteor  |  K=3 ACC: {accTxt}  |  K=1: {k1Txt}  |  SHUFFLE: {shufTxt}  |  DODGED: {env.TotalWins}/{env.TotalRounds}  |  SILENCE: {env.Core.LastSilenceSynOps} SynOps";
+        dc.DrawText(new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11.2, CyanGlow, dpi), new Point(22, 20));
+
+        // 4 horizontal asteroid lanes
+        double playTop = 104;
+        double playBottom = h - 42;
+        double playH = Math.Max(140, playBottom - playTop);
+        double laneH = playH / 4.0;
+        for (int l = 0; l < 4; l++)
+        {
+            double ly = playTop + l * laneH;
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(40, 148, 163, 184)), 1.0) { DashStyle = DashStyles.Dash },
+                new Point(16, ly), new Point(w - 16, ly));
+            dc.DrawText(new FormattedText($"L{l + 1}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, RoyaleWaitTextBrush, dpi),
+                new Point(18, ly + laneH / 2 - 7));
+
+            if (res != null && !res.IsSilence && env.IsImpactFlash && res.GameClass == l)
+            {
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(35, 52, 211, 153)),
+                    new Pen(EmeraldBrush, 1.5), new Rect(16, ly + 3, w - 32, laneH - 6), 5, 5);
+                dc.DrawText(new FormattedText("SAFE", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, EmeraldBrush, dpi),
+                    new Point(w - 58, ly + laneH / 2 - 7));
+            }
+        }
+
+        // 3 Radar Beacons at top (TOP / MID / BOT)
+        float tNow = env.WaveProgress * env.Core.DurationSeconds;
+        string[] bNames = { "TOP", "MID", "BOT" };
+        Color[] bCols = { Color.FromRgb(52, 211, 153), Color.FromRgb(251, 191, 36), Color.FromRgb(244, 114, 182) };
+        double bx0 = w * 0.5 - 132;
+        for (int b = 0; b < 3; b++)
+        {
+            bool lit = false;
+            if (res != null && !res.IsSilence)
+            {
+                foreach (var ev in res.Events)
+                    if (ev.Source == b + 1 && MathF.Abs(tNow - ev.Timestamp) < 0.085f)
+                        lit = true;
+            }
+            double bx = bx0 + b * 108;
+            double by = 74;
+            if (lit) DrawRadialGlow(dc, new Point(bx, by), 28, bCols[b], 0.72);
+            dc.DrawEllipse(lit ? new SolidColorBrush(bCols[b]) : new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                new Pen(new SolidColorBrush(bCols[b]), 2.0), new Point(bx, by), lit ? 13 : 10, lit ? 13 : 10);
+            dc.DrawText(new FormattedText(bNames[b], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, lit ? Brushes.White : RoyaleHistTextBrush, dpi),
+                new Point(bx + 18, by - 7));
+        }
+
+        // Starfighter on the left
+        double shipX = 112;
+        double shipY = playTop + env.ShipY * playH;
+        // Thruster flame
+        var flame = new StreamGeometry();
+        using (var ctx = flame.Open())
+        {
+            double fl = 16 + (env.WaveFrame % 4) * 5;
+            ctx.BeginFigure(new Point(shipX - 18, shipY - 7), true, true);
+            ctx.LineTo(new Point(shipX - 18 - fl, shipY), true, false);
+            ctx.LineTo(new Point(shipX - 18, shipY + 7), true, false);
+        }
+        dc.DrawGeometry(AmberBrush, null, flame);
+
+        // Laser shot!
+        if (env.LaserActive && res != null && !res.IsSilence)
+        {
+            dc.DrawLine(new Pen(CyanGlow, 3.0), new Point(shipX + 24, shipY), new Point(w - 40, shipY));
+        }
+
+        // Fighter hull
+        var hull = new StreamGeometry();
+        using (var ctx = hull.Open())
+        {
+            ctx.BeginFigure(new Point(shipX + 26, shipY), true, true);
+            ctx.LineTo(new Point(shipX - 16, shipY - 16), true, false);
+            ctx.LineTo(new Point(shipX - 8, shipY), true, false);
+            ctx.LineTo(new Point(shipX - 16, shipY + 16), true, false);
+        }
+        Color shipCol = env.IsImpactFlash
+            ? (env.LastWaveWon ? Color.FromRgb(52, 211, 153) : Color.FromRgb(248, 113, 113))
+            : Color.FromRgb(34, 211, 238);
+        DrawRadialGlow(dc, new Point(shipX, shipY), 32, shipCol, env.IsImpactFlash ? 0.70 : 0.32);
+        dc.DrawGeometry(new SolidColorBrush(shipCol), RoyaleLootPen, hull);
+
+        if (res == null || res.IsSilence)
+        {
+            var silTxt = new FormattedText("🔇 QUIET SECTOR — 0 SynOps (Next meteor shower incoming…)", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 16.5, new SolidColorBrush(Color.FromRgb(167, 139, 250)), dpi);
+            dc.DrawText(silTxt, new Point((w - silTxt.Width) / 2, playTop + playH / 2 - 11));
+            return;
+        }
+
+        // Fiery spinning meteors hurtling down the 3 danger lanes!
+        float mp = env.MeteorProgress;
+        for (int l = 0; l < 4; l++)
+        {
+            if (res.GameClass == l) continue; // safe clear lane!
+            double my = playTop + l * laneH + laneH / 2;
+            double mx = w - 20 - mp * (w - shipX - 24);
+            if (mx < -40) continue;
+
+            // Fiery comet tail
+            var tail = new StreamGeometry();
+            using (var ctx = tail.Open())
+            {
+                ctx.BeginFigure(new Point(mx, my - 13), true, true);
+                ctx.LineTo(new Point(mx + 68, my), true, false);
+                ctx.LineTo(new Point(mx, my + 13), true, false);
+            }
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(140, 249, 115, 22)), null, tail);
+            DrawRadialGlow(dc, new Point(mx, my), 24, Color.FromRgb(239, 68, 68), 0.55);
+
+            // Jagged spinning rock polygon
+            double rot = env.WaveFrame * 0.18 + l * 1.1;
+            var rock = new StreamGeometry();
+            using (var ctx = rock.Open())
+            {
+                for (int v = 0; v < 7; v++)
+                {
+                    double a = rot + v * (Math.PI * 2.0 / 7.0);
+                    double rad = (v % 2 == 0) ? 18 : 13;
+                    var pt = new Point(mx + Math.Cos(a) * rad, my + Math.Sin(a) * rad);
+                    if (v == 0) ctx.BeginFigure(pt, true, true);
+                    else ctx.LineTo(pt, true, false);
+                }
+            }
+            dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(120, 53, 15)), new Pen(AmberBrush, 1.6), rock);
+        }
+
+        // Bottom clear feedback strip
+        string status = env.IsImpactFlash
+            ? (env.LastWaveWon
+                ? $"✓ DODGED!  Safe Lane {res.GameClass + 1} — {env.ActionLabels[res.GameClass]}"
+                : $"✗ METEOR HIT!  Ship chose Lane {res.PredictedK3 + 1}, Safe was Lane {res.GameClass + 1}")
+            : "Read the 3 radar flashes (TOP/MID/BOT) — dodge the 3 meteor lanes!";
         dc.DrawText(new FormattedText(status, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 12.2,
             env.IsImpactFlash ? (env.LastWaveWon ? EmeraldBrush : CoralBrush) : RoyaleHistTextBrush, dpi), new Point(22, h - 29));
     }

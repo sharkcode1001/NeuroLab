@@ -71,6 +71,15 @@ public partial class MainWindow : Window
                         ge.Core.StateFloatsK3, ge.Core.StateFloatsK1,
                         ge.Core.LastSilenceSynOps, ge.Core.LastSilenceLatencyUs);
                     break;
+                case Games.NeuroMeteorEnvironment me:
+                    TemporalVisualizer.UpdateState(
+                        me.LastResult, me.InputLabels, me.ActionLabels, me.Core.DurationSeconds,
+                        me.LastEvalK3 > 0 ? me.LastEvalK3 : me.Core.RollingAccuracyK3,
+                        me.LastEvalK1 > 0 ? me.LastEvalK1 : me.Core.RollingAccuracyK1,
+                        me.LastEvalShuffle, me.Core.ParametersK3, me.Core.ParametersK1,
+                        me.Core.StateFloatsK3, me.Core.StateFloatsK1,
+                        me.Core.LastSilenceSynOps, me.Core.LastSilenceLatencyUs);
+                    break;
             }
         }
         else

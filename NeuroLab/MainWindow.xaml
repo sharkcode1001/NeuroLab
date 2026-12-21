@@ -144,7 +144,7 @@
                         </Grid>
                         <TextBlock Text="NEUROMORPHIC GAMES (11)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="4,8,0,0"
                                    Visibility="{Binding IsClassicMode, Converter={StaticResource BoolToVis}}"/>
-                        <TextBlock Text="103KNN.TEMPORAL GAMES (3)" FontSize="10" FontWeight="Bold" Foreground="#34D399" Margin="4,8,0,0"
+                        <TextBlock Text="103KNN.TEMPORAL GAMES (4)" FontSize="10" FontWeight="Bold" Foreground="#34D399" Margin="4,8,0,0"
                                    Visibility="{Binding IsTemporalMode, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
 
@@ -189,6 +189,9 @@
 
                             <!-- 103KNN.Temporal K=3 Games -->
                             <StackPanel Visibility="{Binding IsTemporalMode, Converter={StaticResource BoolToVis}}">
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="meteor" Tag="{Binding IsMeteorSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Classic arcade starfighter dodging fiery meteors using radar flash order + timing!">
+                                    <TextBlock Text="☄️ NeuroMeteor" FontSize="12.5" FontWeight="SemiBold" Foreground="#34D399"/>
+                                </Button>
                                 <Button Command="{Binding SelectGameCommand}" CommandParameter="gate" Tag="{Binding IsGateSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Classic arcade ship: dodge 4 laser doors by reading the 3 beacon flashes!">
                                     <TextBlock Text="🚀 NeuroGate" FontSize="12.5" FontWeight="SemiBold" Foreground="#34D399"/>
                                 </Button>

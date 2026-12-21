@@ -18,6 +18,7 @@ public sealed class NeuroGateEnvironment : IGameEnvironment
     private readonly NeuroPulseGame _core = new(seed: 103);
     private TemporalRoundResult? _lastResult;
     private int _frame;
+    private int _waveIndex;
     private int _totalWins;
     private int _totalRounds;
     private bool _scoredThisWave;
@@ -71,7 +72,7 @@ public sealed class NeuroGateEnvironment : IGameEnvironment
         StepCount = 0;
         IsEpisodeOver = false;
         _scoredThisWave = false;
-        bool sil = IncludeSilenceWaves && (_totalRounds % 4 == 3);
+        bool sil = IncludeSilenceWaves && (_waveIndex % 4 == 3);
         _lastResult = _core.StepRound(train: false, shuffleTimes: ShuffleTimes, simulateSilence: sil);
         _targetShipY = (_lastResult != null && !_lastResult.IsSilence && _lastResult.PredictedK3 >= 0)
             ? DoorCenterY(_lastResult.PredictedK3)
@@ -81,6 +82,7 @@ public sealed class NeuroGateEnvironment : IGameEnvironment
     public void ResetBrain(int seed = 103)
     {
         _core.ResetNetworks(seed);
+        _waveIndex = 0;
         _totalWins = 0;
         _totalRounds = 0;
         LastEvalK3 = 0;
@@ -106,7 +108,8 @@ public sealed class NeuroGateEnvironment : IGameEnvironment
         if (_frame == DecisionFrame && !_scoredThisWave)
         {
             _scoredThisWave = true;
-            bool sil = IncludeSilenceWaves && (_totalRounds % 4 == 3);
+            bool sil = IncludeSilenceWaves && (_waveIndex % 4 == 3);
+            _waveIndex++;
             _lastResult = _core.StepRound(train: trainLive && !ShuffleTimes, shuffleTimes: ShuffleTimes, simulateSilence: sil);
 
             if (!_lastResult.IsSilence)

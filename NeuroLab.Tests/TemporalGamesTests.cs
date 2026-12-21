@@ -68,4 +68,27 @@ public sealed class TemporalGamesTests
         Assert.True(gate.LastEvalShuffle <= gate.LastEvalK3 - 0.30,
             $"Expected shuffle drop >= 30 pp; K3={gate.LastEvalK3:P1}, Shuf={gate.LastEvalShuffle:P1}");
     }
+
+    [Fact]
+    public void NeuroMeteor_TrainsWellAboveChance_AndNeverStucksInSilence()
+    {
+        var meteor = new NeuroMeteorEnvironment { IncludeSilenceWaves = true };
+        meteor.TrainBatchAndEval(1500, train: true, lr: 0.002f);
+
+        Assert.True(meteor.LastEvalK3 >= 0.75,
+            $"Expected NeuroMeteor K=3 >= 0.75, got K3={meteor.LastEvalK3:P1}, K1={meteor.LastEvalK1:P1}, Shuf={meteor.LastEvalShuffle:P1}");
+        Assert.True(meteor.LastEvalShuffle <= meteor.LastEvalK3 - 0.30,
+            $"Expected shuffle drop >= 30 pp; K3={meteor.LastEvalK3:P1}, Shuf={meteor.LastEvalShuffle:P1}");
+
+        // Regression test: run 10 full waves with silence enabled and ensure active rounds keep advancing!
+        meteor.ResetBrain(103);
+        for (int w = 0; w < 10; w++)
+        {
+            for (int f = 0; f < NeuroMeteorEnvironment.TotalFramesPerWave; f++)
+                meteor.AdvanceFrame(trainLive: false);
+            meteor.Reset();
+        }
+        Assert.True(meteor.TotalRounds >= 6, $"Expected >= 6 active waves out of 10 (not stuck in silence), got {meteor.TotalRounds}");
+        Assert.Equal(0, meteor.Core.LastSilenceSynOps);
+    }
 }
