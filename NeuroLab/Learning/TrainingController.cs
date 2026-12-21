@@ -100,7 +100,7 @@ public sealed class TrainingController
 
     public bool RestoreBestCheckpoint()
     {
-        if (_bestCheckpointBytes == null || !_adapter.SupportsFrozenFeedforwardEvaluator)
+        if (_bestCheckpointBytes == null)
             return false;
 
         _adapter.RestoreCheckpointBytes(_bestCheckpointBytes);
@@ -247,9 +247,7 @@ public sealed class TrainingController
                     _bestRollingScore = curScore;
                     _bestEpisode = nextEp;
                     _episodesSinceBest = 0;
-                    _bestCheckpointBytes = _adapter.SupportsFrozenFeedforwardEvaluator
-                        ? _adapter.CaptureCheckpointBytes()
-                        : null;
+                    _bestCheckpointBytes = _adapter.CaptureCheckpointBytes();
                 }
                 else
                 {
@@ -341,37 +339,28 @@ public sealed class TrainingController
         }
         _lastBufferCount = _buffer.Count;
 
-        float[][] nextQs;
-        if (!_adapter.SupportsFrozenFeedforwardEvaluator)
+        int stateDim = needNextStates.Count > 0 ? needNextStates[0].Length : 0;
+        if (_targetEvaluator == null ||
+            (stateDim > 0 && (_targetEvaluator.InputDim != stateDim || _targetEvaluator.OutputDim != outputDim)) ||
+            _tdTrainSteps % 150 == 0)
         {
             _targetEvaluator?.Dispose();
-            _targetEvaluator = null;
-            nextQs = needNextStates.Count > 0 ? _adapter.PredictBatch(needNextStates.ToArray()) : Array.Empty<float[]>();
+            _targetEvaluator = _adapter.CreateFrozenEvaluator();
+        }
+        float[][] nextQs;
+        if (needNextStates.Count > 0)
+        {
+            nextQs = new float[needNextStates.Count][];
+            for (int k = 0; k < needNextStates.Count; k++)
+            {
+                var q = new float[outputDim];
+                _targetEvaluator.Predict(needNextStates[k], q);
+                nextQs[k] = q;
+            }
         }
         else
         {
-            int stateDim = needNextStates.Count > 0 ? needNextStates[0].Length : 0;
-            if (_targetEvaluator == null ||
-                (stateDim > 0 && (_targetEvaluator.InputDim != stateDim || _targetEvaluator.OutputDim != outputDim)) ||
-                _tdTrainSteps % 150 == 0)
-            {
-                _targetEvaluator?.Dispose();
-                _targetEvaluator = _adapter.CreateFrozenEvaluator();
-            }
-            if (needNextStates.Count > 0)
-            {
-                nextQs = new float[needNextStates.Count][];
-                for (int k = 0; k < needNextStates.Count; k++)
-                {
-                    var q = new float[outputDim];
-                    _targetEvaluator.Predict(needNextStates[k], q);
-                    nextQs[k] = q;
-                }
-            }
-            else
-            {
-                nextQs = Array.Empty<float[]>();
-            }
+            nextQs = Array.Empty<float[]>();
         }
         _tdTrainSteps++;
 

@@ -21,7 +21,6 @@
 
   <ItemGroup>
     <PackageReference Include="103KNN.Neuromorphic" Version="1.0.1-alpha.10" />
-    <PackageReference Include="103KNN.Temporal" Version="1.0.1-alpha.10" />
   </ItemGroup>
 
 </Project>

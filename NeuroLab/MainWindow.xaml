@@ -133,38 +133,38 @@
 
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8">
                         <StackPanel>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="pong" Tag="{Binding IsPongSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Package: 103KNN.Neuromorphic.Core (Feedforward)">
-                                <TextBlock Text="🏓 NeuroPong  [Core]" FontSize="12" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="pong" Tag="{Binding IsPongSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🏓 NeuroPong" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="snake" Tag="{Binding IsSnakeSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Package: 103KNN.Neuromorphic.Tasks">
-                                <TextBlock Text="🐍 NeuroSnake  [Tasks]" FontSize="12" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="snake" Tag="{Binding IsSnakeSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🐍 NeuroSnake" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="maze" Tag="{Binding IsMazeSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Package: 103KNN.Neuromorphic.Core (Feedforward)">
-                                <TextBlock Text="🧭 NeuroMaze  [Core]" FontSize="12" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="maze" Tag="{Binding IsMazeSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🧭 NeuroMaze" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="racer" Tag="{Binding IsRacerSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Package: 103KNN.Neuromorphic.Tasks">
-                                <TextBlock Text="🏎️ NeuroRacer  [Tasks]" FontSize="12" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="racer" Tag="{Binding IsRacerSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🏎️ NeuroRacer" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="catch" Tag="{Binding IsCatchSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Package: 103KNN.Neuromorphic.Core (Feedforward)">
-                                <TextBlock Text="🎯 NeuroCatch  [Core]" FontSize="12" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="catch" Tag="{Binding IsCatchSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🎯 NeuroCatch" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="ecosystem" Tag="{Binding IsEcosystemSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Package: 103KNN.Neuromorphic.Core (Feedforward)">
-                                <TextBlock Text="🧬 NeuroEcosystem  [Core]" FontSize="12" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="ecosystem" Tag="{Binding IsEcosystemSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🧬 NeuroEcosystem" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="dodge" Tag="{Binding IsDodgeSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Package: 103KNN.Neuromorphic.Core (Event-Driven CE+Adam mini-batch)">
-                                <TextBlock Text="⚡ NeuroDodge  [Event]" FontSize="12" FontWeight="SemiBold" Foreground="#22D3EE"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="dodge" Tag="{Binding IsDodgeSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="⚡ NeuroDodge" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="drone" Tag="{Binding IsDroneSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Package: 103KNN.Temporal (K=3 multi-tau compartments)">
-                                <TextBlock Text="🛸 NeuroDrone  [Temporal]" FontSize="12" FontWeight="SemiBold" Foreground="#34D399"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="drone" Tag="{Binding IsDroneSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🛸 NeuroDrone" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="lander" Tag="{Binding IsLanderSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Package: 103KNN.Neuromorphic.Core (Feedforward)">
-                                <TextBlock Text="🚀 NeuroLander  [Core]" FontSize="12" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="lander" Tag="{Binding IsLanderSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🚀 NeuroLander" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="royale" Tag="{Binding IsRoyaleSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Package: 103KNN.Neuromorphic.Core (Feedforward)">
-                                <TextBlock Text="🤖 NeuroRoyale (30)  [Core]" FontSize="12" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="royale" Tag="{Binding IsRoyaleSelected}" Style="{StaticResource ExperimentButton}">
+                                <TextBlock Text="🤖 NeuroRoyale (30)" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="infiltrator" Tag="{Binding IsInfiltratorSelected}" Style="{StaticResource ExperimentButton}" Margin="0,0,0,2" ToolTip="Package: 103KNN.Neuromorphic.Core (Feedforward)">
-                                <TextBlock Text="🕵️ NeuroInfiltrator  [Core]" FontSize="12" FontWeight="SemiBold"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="infiltrator" Tag="{Binding IsInfiltratorSelected}" Style="{StaticResource ExperimentButton}" Margin="0,0,0,2">
+                                <TextBlock Text="🕵️ NeuroInfiltrator" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
                         </StackPanel>
                     </ScrollViewer>
