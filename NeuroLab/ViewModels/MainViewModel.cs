@@ -961,7 +961,14 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     private void RefreshKpis(double latencyMs, long lifSpikes)
     {
-        EpisodesText = _evaluation.TotalEpisodes.ToString();
+        EpisodesText = _currentGame switch
+        {
+            PulseEnvironment pe => pe.Core.RoundsTrained.ToString("N0"),
+            SonarEnvironment se => se.Core.RoundsTrained.ToString("N0"),
+            NeuroGateEnvironment ge => ge.Core.RoundsTrained.ToString("N0"),
+            NeuroMeteorEnvironment me => me.Core.RoundsTrained.ToString("N0"),
+            _ => _evaluation.TotalEpisodes.ToString()
+        };
         SuccessRateText = $"{_evaluation.RollingSuccessRate:F1}%";
         CumulativeSuccessRateText = $"{_evaluation.CumulativeSuccessRate:F1}%";
         TrainingLossText = $"{(_evaluation.TotalEpisodes > 0 ? _evaluation.RollingLoss : _controller.LastLoss):F4}";
