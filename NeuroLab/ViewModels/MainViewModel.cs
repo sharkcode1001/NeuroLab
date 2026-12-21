@@ -36,6 +36,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private readonly SonarEnvironment _sonar = new();
     private readonly NeuroGateEnvironment _gate = new();
     private readonly NeuroMeteorEnvironment _meteor = new();
+    private readonly TemporalLanderEnvironment _tlander = new();
 
     private IGameEnvironment _currentGame;
     private int _lastSelectedAction = -1;
@@ -69,7 +70,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public bool IsSonarSelected => _currentGame is SonarEnvironment;
     public bool IsGateSelected => _currentGame is NeuroGateEnvironment;
     public bool IsMeteorSelected => _currentGame is NeuroMeteorEnvironment;
-    public bool IsTemporalMode => _currentGame is PulseEnvironment or SonarEnvironment or NeuroGateEnvironment or NeuroMeteorEnvironment;
+    public bool IsTemporalLanderSelected => _currentGame is TemporalLanderEnvironment;
+    public bool IsTemporalMode => _currentGame is PulseEnvironment or SonarEnvironment or NeuroGateEnvironment or NeuroMeteorEnvironment or TemporalLanderEnvironment;
     public bool IsClassicMode => !IsTemporalMode;
 
     public bool TemporalShuffleTimes
@@ -80,6 +82,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             SonarEnvironment s => s.ShuffleTimes,
             NeuroGateEnvironment g => g.ShuffleTimes,
             NeuroMeteorEnvironment m => m.ShuffleTimes,
+            TemporalLanderEnvironment tl => tl.ShuffleTimes,
             _ => false
         };
         set
@@ -88,6 +91,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             else if (_currentGame is SonarEnvironment s) s.ShuffleTimes = value;
             else if (_currentGame is NeuroGateEnvironment g) g.ShuffleTimes = value;
             else if (_currentGame is NeuroMeteorEnvironment m) m.ShuffleTimes = value;
+            else if (_currentGame is TemporalLanderEnvironment tl) tl.ShuffleTimes = value;
             OnPropertyChanged();
             VisualsUpdated?.Invoke();
         }
@@ -101,6 +105,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             SonarEnvironment s => s.IncludeSilenceWaves,
             NeuroGateEnvironment g => g.IncludeSilenceWaves,
             NeuroMeteorEnvironment m => m.IncludeSilenceWaves,
+            TemporalLanderEnvironment tl => tl.IncludeSilenceWaves,
             _ => true
         };
         set
@@ -109,6 +114,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             else if (_currentGame is SonarEnvironment s) s.IncludeSilenceWaves = value;
             else if (_currentGame is NeuroGateEnvironment g) g.IncludeSilenceWaves = value;
             else if (_currentGame is NeuroMeteorEnvironment m) m.IncludeSilenceWaves = value;
+            else if (_currentGame is TemporalLanderEnvironment tl) tl.IncludeSilenceWaves = value;
             OnPropertyChanged();
             VisualsUpdated?.Invoke();
         }
@@ -134,6 +140,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         SonarEnvironment s => $"K=3: {s.Core.ParametersK3:N0}p/{s.Core.StateFloatsK3}s | K=1: {s.Core.ParametersK1:N0}p/{s.Core.StateFloatsK1}s",
         NeuroGateEnvironment g => $"K=3: {g.Core.ParametersK3:N0}p/{g.Core.StateFloatsK3}s | K=1: {g.Core.ParametersK1:N0}p/{g.Core.StateFloatsK1}s",
         NeuroMeteorEnvironment m => $"K=3: {m.Core.ParametersK3:N0}p/{m.Core.StateFloatsK3}s | K=1: {m.Core.ParametersK1:N0}p/{m.Core.StateFloatsK1}s",
+        TemporalLanderEnvironment tl => $"K=3: {tl.Core.ParametersK3:N0}p/{tl.Core.StateFloatsK3}s | K=1: {tl.Core.ParametersK1:N0}p/{tl.Core.StateFloatsK1}s",
         _ => "—"
     };
 
@@ -651,10 +658,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             "sonar" => _sonar,
             "gate" => _gate,
             "meteor" => _meteor,
+            "tlander" => _tlander,
             _ => _pong
         };
 
-        _timer.Interval = (_currentGame is PongEnvironment || _currentGame is RacerEnvironment || _currentGame is LanderEnvironment || _currentGame is DodgeEnvironment || _currentGame is CatchEnvironment || _currentGame is DroneEnvironment || _currentGame is BattleRoyaleEnvironment || _currentGame is PulseEnvironment || _currentGame is SonarEnvironment || _currentGame is NeuroGateEnvironment || _currentGame is NeuroMeteorEnvironment)
+        _timer.Interval = (_currentGame is PongEnvironment || _currentGame is RacerEnvironment || _currentGame is LanderEnvironment || _currentGame is DodgeEnvironment || _currentGame is CatchEnvironment || _currentGame is DroneEnvironment || _currentGame is BattleRoyaleEnvironment || _currentGame is PulseEnvironment || _currentGame is SonarEnvironment || _currentGame is NeuroGateEnvironment || _currentGame is NeuroMeteorEnvironment || _currentGame is TemporalLanderEnvironment)
             ? TimeSpan.FromMilliseconds(28)
             : ((_currentGame is EcosystemEnvironment || _currentGame is InfiltratorEnvironment)
                 ? TimeSpan.FromMilliseconds(45)
@@ -675,6 +683,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsSonarSelected));
         OnPropertyChanged(nameof(IsGateSelected));
         OnPropertyChanged(nameof(IsMeteorSelected));
+        OnPropertyChanged(nameof(IsTemporalLanderSelected));
         OnPropertyChanged(nameof(IsTemporalMode));
         OnPropertyChanged(nameof(IsClassicMode));
         OnPropertyChanged(nameof(TemporalShuffleTimes));
@@ -723,6 +732,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         if (_currentGame is SonarEnvironment se) se.ResetBrain(207);
         if (_currentGame is NeuroGateEnvironment ge) ge.ResetBrain(103);
         if (_currentGame is NeuroMeteorEnvironment me) me.ResetBrain(103);
+        if (_currentGame is TemporalLanderEnvironment tl) tl.ResetBrain(103);
         _controller.ResetEpisodeAccumulators();
         _controller.ResetBestCheckpoint();
         _lastSelectedAction = -1;
@@ -740,6 +750,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         if (_currentGame is PongEnvironment p) p.ResetMatchScores();
         if (_currentGame is InfiltratorEnvironment inf) inf.ResetStats();
         if (_currentGame is NeuroMeteorEnvironment met) met.ResetStats();
+        if (_currentGame is TemporalLanderEnvironment tl) tl.ResetStats();
         _currentGame.Reset();
         RefreshKpis(0, 0);
         StatusText = "METRICS RESET (WEIGHTS PRESERVED)";
@@ -754,7 +765,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         double lastLat = 0;
         long lastSpikes = 0;
 
-        if (_currentGame is PulseEnvironment or SonarEnvironment or NeuroGateEnvironment or NeuroMeteorEnvironment)
+        if (_currentGame is PulseEnvironment or SonarEnvironment or NeuroGateEnvironment or NeuroMeteorEnvironment or TemporalLanderEnvironment)
         {
             for (int i = 0; i < steps; i++)
             {
@@ -787,14 +798,22 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                     selAction = ge.LastResult?.PredictedK3 ?? -1;
                     loss = ge.LastLoss;
                 }
-                else
+                else if (_currentGame is NeuroMeteorEnvironment me)
                 {
-                    var me = (NeuroMeteorEnvironment)_currentGame;
                     outcome = me.AdvanceFrame(IsTrainingLive);
                     latMs = me.LastLatencyMs;
                     spikes = me.LastHiddenEvents;
                     selAction = me.LastResult?.PredictedK3 ?? -1;
                     loss = me.LastLoss;
+                }
+                else
+                {
+                    var tl = (TemporalLanderEnvironment)_currentGame;
+                    outcome = tl.AdvanceFrame(IsTrainingLive);
+                    latMs = tl.LastLatencyMs;
+                    spikes = tl.LastHiddenEvents;
+                    selAction = tl.LastResult?.PredictedK3 ?? -1;
+                    loss = tl.LastLoss;
                 }
                 _lastSelectedAction = selAction;
                 lastLat = latMs;
@@ -887,7 +906,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         try
         {
-            if (_currentGame is PulseEnvironment or SonarEnvironment or NeuroGateEnvironment or NeuroMeteorEnvironment)
+            if (_currentGame is PulseEnvironment or SonarEnvironment or NeuroGateEnvironment or NeuroMeteorEnvironment or TemporalLanderEnvironment)
             {
                 int chunks = train ? Math.Clamp(episodes / 100, 1, 10) : 1;
                 int perChunk = Math.Max(1, episodes / chunks);
@@ -924,6 +943,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                                 me.TrainBatchAndEval(r, train, TemporalLearningRate);
                                 k3 = me.LastEvalK3; k1 = me.LastEvalK1; sh = me.LastEvalShuffle;
                                 loss = me.LastLoss; latMs = me.LastLatencyMs; spikes = me.LastHiddenEvents; trained = me.Core.RoundsTrained;
+                                break;
+                            case TemporalLanderEnvironment tl:
+                                tl.TrainBatchAndEval(r, train, TemporalLearningRate);
+                                k3 = tl.LastEvalK3; k1 = tl.LastEvalK1; sh = tl.LastEvalShuffle;
+                                loss = tl.LastLoss; latMs = tl.LastLatencyMs; spikes = tl.LastHiddenEvents; trained = tl.Core.RoundsTrained;
                                 break;
                         }
                     }, _headlessCts.Token);
@@ -967,6 +991,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             SonarEnvironment se => se.Core.RoundsTrained.ToString("N0"),
             NeuroGateEnvironment ge => ge.Core.RoundsTrained.ToString("N0"),
             NeuroMeteorEnvironment me => me.Core.RoundsTrained.ToString("N0"),
+            TemporalLanderEnvironment tl => tl.Core.RoundsTrained.ToString("N0"),
             _ => _evaluation.TotalEpisodes.ToString()
         };
         SuccessRateText = $"{_evaluation.RollingSuccessRate:F1}%";
@@ -992,6 +1017,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             SonarEnvironment se => $"Trained: {se.Core.RoundsTrained:N0}  |  K=3: {(se.LastEvalK3 > 0 ? se.LastEvalK3 : se.Core.RollingAccuracyK3) * 100:F1}%  |  K=1: {(se.LastEvalK1 > 0 ? se.LastEvalK1 : se.Core.RollingAccuracyK1) * 100:F1}%  |  Shuffle: {(se.LastEvalShuffle > 0 ? $"{se.LastEvalShuffle * 100:F1}%" : "—")}  |  Silence: {se.Core.LastSilenceSynOps} SynOps",
             NeuroGateEnvironment ge => $"Trained: {ge.Core.RoundsTrained:N0}  |  K=3: {(ge.LastEvalK3 > 0 ? ge.LastEvalK3 : ge.Core.RollingAccuracyK3) * 100:F1}%  |  K=1: {(ge.LastEvalK1 > 0 ? ge.LastEvalK1 : ge.Core.RollingAccuracyK1) * 100:F1}%  |  Shuffle: {(ge.LastEvalShuffle > 0 ? $"{ge.LastEvalShuffle * 100:F1}%" : "—")}  |  Silence: {ge.Core.LastSilenceSynOps} SynOps",
             NeuroMeteorEnvironment me => $"Trained: {me.Core.RoundsTrained:N0}  |  K=3: {(me.LastEvalK3 > 0 ? me.LastEvalK3 : me.Core.RollingAccuracyK3) * 100:F1}%  |  K=1: {(me.LastEvalK1 > 0 ? me.LastEvalK1 : me.Core.RollingAccuracyK1) * 100:F1}%  |  Shuffle: {(me.LastEvalShuffle > 0 ? $"{me.LastEvalShuffle * 100:F1}%" : "—")}  |  Silence: {me.Core.LastSilenceSynOps} SynOps",
+            TemporalLanderEnvironment tl => $"Trained: {tl.Core.RoundsTrained:N0}  |  K=3: {(tl.LastEvalK3 > 0 ? tl.LastEvalK3 : tl.Core.RollingAccuracyK3) * 100:F1}%  |  K=1: {(tl.LastEvalK1 > 0 ? tl.LastEvalK1 : tl.Core.RollingAccuracyK1) * 100:F1}%  |  Shuffle: {(tl.LastEvalShuffle > 0 ? $"{tl.LastEvalShuffle * 100:F1}%" : "—")}  |  Silence: {tl.Core.LastSilenceSynOps} SynOps",
             _ => ""
         };
 

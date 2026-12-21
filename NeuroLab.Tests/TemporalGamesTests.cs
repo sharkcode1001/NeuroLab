@@ -91,4 +91,26 @@ public sealed class TemporalGamesTests
         Assert.True(meteor.TotalRounds >= 6, $"Expected >= 6 active waves out of 10 (not stuck in silence), got {meteor.TotalRounds}");
         Assert.Equal(0, meteor.Core.LastSilenceSynOps);
     }
+
+    [Fact]
+    public void TemporalLander_TrainsWellAboveChance_AndNeverStucksInSilence()
+    {
+        var lander = new TemporalLanderEnvironment { IncludeSilenceWaves = true };
+        lander.TrainBatchAndEval(1500, train: true, lr: 0.002f);
+
+        Assert.True(lander.LastEvalK3 >= 0.75,
+            $"Expected TemporalLander K=3 >= 0.75, got K3={lander.LastEvalK3:P1}, K1={lander.LastEvalK1:P1}, Shuf={lander.LastEvalShuffle:P1}");
+        Assert.True(lander.LastEvalShuffle <= lander.LastEvalK3 - 0.30,
+            $"Expected shuffle drop >= 30 pp; K3={lander.LastEvalK3:P1}, Shuf={lander.LastEvalShuffle:P1}");
+
+        lander.ResetBrain(103);
+        for (int w = 0; w < 10; w++)
+        {
+            for (int f = 0; f < TemporalLanderEnvironment.TotalFramesPerWave; f++)
+                lander.AdvanceFrame(trainLive: false);
+            lander.Reset();
+        }
+        Assert.True(lander.TotalRounds >= 6, $"Expected >= 6 active drops out of 10, got {lander.TotalRounds}");
+        Assert.Equal(0, lander.Core.LastSilenceSynOps);
+    }
 }

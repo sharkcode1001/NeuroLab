@@ -80,6 +80,15 @@ public partial class MainWindow : Window
                         me.Core.StateFloatsK3, me.Core.StateFloatsK1,
                         me.Core.LastSilenceSynOps, me.Core.LastSilenceLatencyUs);
                     break;
+                case Games.TemporalLanderEnvironment tl:
+                    TemporalVisualizer.UpdateState(
+                        tl.LastResult, tl.InputLabels, tl.ActionLabels, tl.Core.DurationSeconds,
+                        tl.LastEvalK3 > 0 ? tl.LastEvalK3 : tl.Core.RollingAccuracyK3,
+                        tl.LastEvalK1 > 0 ? tl.LastEvalK1 : tl.Core.RollingAccuracyK1,
+                        tl.LastEvalShuffle, tl.Core.ParametersK3, tl.Core.ParametersK1,
+                        tl.Core.StateFloatsK3, tl.Core.StateFloatsK1,
+                        tl.Core.LastSilenceSynOps, tl.Core.LastSilenceLatencyUs);
+                    break;
             }
         }
         else
