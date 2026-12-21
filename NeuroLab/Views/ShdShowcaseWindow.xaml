@@ -1,0 +1,148 @@
+<Window x:Class="NeuroLab.Views.ShdShowcaseWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="103KNN SHD Showcase — 700-Channel Spoken Digit Cascade"
+        Height="720" Width="1180" MinHeight="600" MinWidth="960"
+        Background="{StaticResource BgDeep}"
+        Foreground="{StaticResource TextPrimary}"
+        WindowStartupLocation="CenterOwner">
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- HEADER -->
+        <Border Grid.Row="0" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSubtle}"
+                BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock x:Name="TitleText" Text="SHD Spoken Digit Cascade (700 Channels, 20 Classes)" FontSize="17" FontWeight="Bold"/>
+                    <TextBlock x:Name="ScopeText" Text="HONEST SCOPE: Val uses same speakers as train. Test (new speakers) was seen in failed run 2b (single frozen eval here). Dense-burst latency is higher than a static dense MLP pass."
+                               FontSize="10.5" Foreground="#FBBF24" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="LangButton" Content="🌐 ES" Style="{StaticResource NeuroButton}" Click="LangButton_Click" Padding="10,6" Margin="0,0,8,0"/>
+                    <Button x:Name="PlayButton" Content="▶ Play Cascade" Style="{StaticResource NeuroButton}" Click="PlayButton_Click" Padding="12,6" Margin="0,0,8,0"/>
+                    <Button x:Name="ShuffleButton" Content="🔀 Shuffle Times: OFF" Style="{StaticResource NeuroButton}" Click="ShuffleButton_Click" Padding="12,6" Margin="0,0,8,0"/>
+                    <Button x:Name="SilenceButton" Content="🔇 Test Silence" Style="{StaticResource NeuroButton}" Click="SilenceButton_Click" Padding="12,6"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- MEASURED KPI STRIP (5-SEED FIXED EPOCH 12) -->
+        <UniformGrid Grid.Row="1" Columns="5" Margin="0,0,0,10">
+            <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,6,0">
+                <StackPanel>
+                    <TextBlock x:Name="KpiValLabel" Text="VAL 5-SEED (EP 12 FIXED)" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
+                    <TextBlock Text="64.38 ± 1.86% (4/5)" FontSize="14" FontWeight="Bold" Foreground="{StaticResource AccentEmerald}"/>
+                    <TextBlock Text="Rival MLP: 62.43 ± 2.19%" FontSize="10" Foreground="{StaticResource TextSecondary}"/>
+                </StackPanel>
+            </Border>
+            <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="3,0">
+                <StackPanel>
+                    <TextBlock x:Name="KpiTestLabel" Text="OFFICIAL TEST (NEW SPEAKERS)" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
+                    <TextBlock Text="62.15 ± 2.24% (5/5)" FontSize="14" FontWeight="Bold" Foreground="{StaticResource AccentEmerald}"/>
+                    <TextBlock Text="Rival: 52.16% (Δ=+9.99 pp)" FontSize="10" Foreground="{StaticResource TextSecondary}"/>
+                </StackPanel>
+            </Border>
+            <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="3,0">
+                <StackPanel>
+                    <TextBlock x:Name="KpiEventsLabel" Text="EVENTS CONSUMED" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
+                    <TextBlock x:Name="EventsConsumedText" Text="0 / 0 (0%)" FontSize="14" FontWeight="Bold" Foreground="{StaticResource AccentCyan}"/>
+                    <TextBlock x:Name="EarlyDecisionText" Text="TryDecideEarly: waiting" FontSize="10" Foreground="{StaticResource TextSecondary}"/>
+                </StackPanel>
+            </Border>
+            <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="3,0">
+                <StackPanel>
+                    <TextBlock x:Name="KpiSilenceLabel" Text="SILENCE COST" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
+                    <TextBlock x:Name="SilenceText" Text="0.054 µs (0 ops)" FontSize="14" FontWeight="Bold" Foreground="{StaticResource AccentEmerald}"/>
+                    <TextBlock x:Name="KpiSilenceSub" Text="Measured empty-window p50" FontSize="10" Foreground="{StaticResource TextSecondary}"/>
+                </StackPanel>
+            </Border>
+            <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="6,0,0,0">
+                <StackPanel>
+                    <TextBlock x:Name="KpiLatencyLabel" Text="DENSE BURST p50" FontSize="9.5" Foreground="{StaticResource TextMuted}"/>
+                    <TextBlock x:Name="LatencyText" Text="1,327 µs (test avg)" FontSize="14" FontWeight="Bold" Foreground="#FBBF24"/>
+                    <TextBlock x:Name="KpiLatencySub" Text="Higher than dense MLP pass" FontSize="10" Foreground="{StaticResource TextSecondary}"/>
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+
+        <!-- MAIN AREA: CASCADE + SIDE-BY-SIDE CONFIDENCE -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.35*"/>
+                <ColumnDefinition Width="1*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 700-CHANNEL EVENT CASCADE -->
+            <Border Grid.Column="0" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSubtle}"
+                    BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,10,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                        <TextBlock Text="700-Channel Event Raster (0 – 1.40 s)" FontWeight="SemiBold" FontSize="13"/>
+                        <TextBlock x:Name="ModeBadgeText" Text="DEMO: ORDERED CASCADE" DockPanel.Dock="Right" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentCyan}"/>
+                    </DockPanel>
+                    <Border Grid.Row="1" Background="#070B14" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+                        <Canvas x:Name="RasterCanvas" SizeChanged="RasterCanvas_SizeChanged"/>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- SIDE-BY-SIDE CONFIDENCE -->
+            <Border Grid.Column="1" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSubtle}"
+                    BorderThickness="1" CornerRadius="10" Padding="12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="Real-Time Confidence — Side by Side" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,10"/>
+                    <StackPanel Grid.Row="1" x:Name="ConfidencePanel">
+                        <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="103KNN H=188 (Event-Driven, 135,568 params, τ=2.0 s)" FontWeight="Bold" FontSize="11.5" Foreground="{StaticResource AccentCyan}"/>
+                                <TextBlock x:Name="KnnPredText" Text="Prediction: —  |  Confidence: 0.0%" FontSize="12" Margin="0,4,0,6"/>
+                                <ProgressBar x:Name="KnnBar" Height="16" Maximum="100" Value="0" Foreground="#06B6D4" Background="#111827"/>
+                                <TextBlock x:Name="KnnNoteText" Text="Evaluates incrementally with TryDecideEarly margin check." FontSize="10" Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="Rival MLP (2100→64→20, 3-τ weighted counts, 135,764 params)" FontWeight="Bold" FontSize="11.5" Foreground="#A78BFA"/>
+                                <TextBlock x:Name="MlpPredText" Text="Prediction: —  |  Confidence: 0.0%" FontSize="12" Margin="0,4,0,6"/>
+                                <ProgressBar x:Name="MlpBar" Height="16" Maximum="100" Value="0" Foreground="#8B5CF6" Background="#111827"/>
+                                <TextBlock Text="Aggregates full utterance into 3-τ exponential count features." FontSize="10" Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#111827" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="10">
+                            <StackPanel>
+                                <TextBlock x:Name="FactsTitleText" Text="Measured Facts (No Overclaiming)" FontWeight="SemiBold" FontSize="11" Foreground="#FBBF24" Margin="0,0,0,4"/>
+                                <TextBlock x:Name="FactsText" TextWrapping="Wrap" FontSize="10.5" Foreground="{StaticResource TextSecondary}"
+                                           Text="• Val (same speakers, fixed ep 12, 5 seeds): 103KNN H=188 64.38 ± 1.86% vs Rival MLP 62.43 ± 2.19% (4/5 wins; Δ=+1.95 pp).&#x0a;• Official Test (new speakers, frozen one-shot, 5 seeds): 103KNN H=188 62.15 ± 2.24% vs Rival MLP 52.16 ± 0.80% (5/5 wins; Δ=+9.99 pp; shuffle 7.36%).&#x0a;• Disclosure: shd_test was seen in failed run 2b. Dense-burst p50 (1,327 µs) is higher than a static dense MLP pass; silence is 0.054 µs (0 hidden ops)."/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- FOOTER -->
+        <TextBlock Grid.Row="3" Margin="2,8,0,0" FontSize="10.5" Foreground="{StaticResource TextMuted}"
+                   Text="Visual playback uses a built-in synthetic 700-channel spoken-digit cascade when shd_train.h5 is not loaded. Real benchmark KPIs above are fixed from the 5-seed Zenke Lab SHD Val run."/>
+    </Grid>
+</Window>

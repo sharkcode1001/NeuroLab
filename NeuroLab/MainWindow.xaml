@@ -45,6 +45,12 @@
                             Style="{StaticResource NeuroButton}"
                             Padding="10,5" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center"
                             ToolTip="Start or stop recording an animated GIF of the NeuroLab window (8 FPS, 1280px, max 15s)"/>
+                    <Button x:Name="ShdDemoButton"
+                            Click="ShdDemoButton_Click"
+                            Content="🎙 SHD Demo"
+                            Style="{StaticResource NeuroButton}"
+                            Padding="10,5" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"
+                            ToolTip="Open the 700-channel SHD Spoken Digit Cascade showcase (103KNN H=188 vs 3-tau Rival MLP)"/>
                 </StackPanel>
 
                 <!-- KPI CARDS -->

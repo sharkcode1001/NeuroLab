@@ -70,6 +70,12 @@ public partial class MainWindow : Window
             _vm.SetHumanPaddleInput(0);
     }
 
+    private void ShdDemoButton_Click(object sender, RoutedEventArgs e)
+    {
+        var win = new Views.ShdShowcaseWindow { Owner = this };
+        win.Show();
+    }
+
     private async void RecordGifButton_Click(object sender, RoutedEventArgs e)
     {
         if (!_gifRecorder.IsRecording)
