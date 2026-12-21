@@ -133,7 +133,15 @@ public sealed class Engine103KnnAdapter : IDisposable
             }
             else if (packageKind == NeuromorphicPackageKind.EventCore)
             {
-                _eventNetwork = new NeuromorphicEventNetwork(maps, cfg, refractoryPeriod: 0.005f, seed: seed)
+                var evCfg = new CognitiveConfig
+                {
+                    BaseThreshold = 0.08f,
+                    MembraneDecay = 0.90f,
+                    ThresholdAdaptationRate = 0.01f,
+                    TimeWindow = 1.0f,
+                    ExecutionMode = NeuromorphicExecutionMode.Hybrid
+                };
+                _eventNetwork = new NeuromorphicEventNetwork(maps, evCfg, refractoryPeriod: 0.002f, seed: seed)
                 {
                     MaxHiddenEventsPerStep = Math.Max(32, layers.Count > 2 ? layers[1] : 32)
                 };
@@ -145,9 +153,9 @@ public sealed class Engine103KnnAdapter : IDisposable
                 _temporalNetwork = new TemporalMultiTauNetwork(
                     inputDim, hid, outputDim,
                     TemporalMultiTauNetwork.DefaultLambdasK3,
-                    baseThreshold: cfg.BaseThreshold,
-                    thresholdAdaptationRate: cfg.ThresholdAdaptationRate,
-                    refractoryPeriod: 0.005f,
+                    baseThreshold: 0.08f,
+                    thresholdAdaptationRate: 0.01f,
+                    refractoryPeriod: 0.002f,
                     seed: seed);
                 ActivePackageKind = NeuromorphicPackageKind.Temporal;
             }
@@ -247,13 +255,13 @@ public sealed class Engine103KnnAdapter : IDisposable
                     int targetClass = ArgMax(targets[i]);
                     sum += _eventNetwork.AccumulateEventsCrossEntropy(EncodeStateAsEvents(inputs[i]), targetClass, resetState: true);
                 }
-                _eventNetwork.ApplyMiniBatchAdam(MathF.Max(learningRate * 0.5f, 0.0005f));
+                _eventNetwork.ApplyMiniBatchAdam(MathF.Max(learningRate, 0.004f));
                 loss = sum / inputs.Length;
             }
             else if (_temporalNetwork != null)
             {
                 float sum = 0f;
-                float lr = MathF.Max(learningRate * 0.5f, 0.0005f);
+                float lr = MathF.Max(learningRate, 0.004f);
                 for (int i = 0; i < inputs.Length; i++)
                     sum += _temporalNetwork.TrainEventsCrossEntropy(EncodeStateAsEvents(inputs[i]), ArgMax(targets[i]), lr, resetState: true);
                 loss = sum / inputs.Length;
@@ -477,7 +485,7 @@ public sealed class Engine103KnnAdapter : IDisposable
         {
             float v = state[i];
             if (v == 0f) continue;
-            evs[idx++] = new GradedEvent(i, i * 0.02f, MathF.Abs(v), (sbyte)(v >= 0f ? 1 : -1));
+            evs[idx++] = new GradedEvent(i, i * 0.005f, MathF.Abs(v) * 1.5f, (sbyte)(v >= 0f ? 1 : -1));
         }
         return evs;
     }
