@@ -1,8 +1,10 @@
+[Español](README.es.md) | **English**
+
 # 103KNN NeuroLab
 
 ![.NET](https://img.shields.io/badge/.NET-10.0%20Windows-purple)
 ![WPF](https://img.shields.io/badge/UI-WPF%20Desktop-0E7490)
-![Engine](https://img.shields.io/badge/103KNN.Neuromorphic-1.0.1--alpha.6-22D3EE)
+![Engine](https://img.shields.io/badge/103KNN.Neuromorphic-1.0.1--alpha.8-22D3EE)
 ![Build](https://github.com/sharkcode1001/NeuroLab/actions/workflows/build.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-GPLv3%20%2F%20Commercial-blue)
 
@@ -12,7 +14,7 @@
 
 ---
 
-> ⚠️ **EXPERIMENTAL LABORATORY (`103KNN.Neuromorphic 1.0.1-alpha.6`) — SUBJECT TO CHANGE**
+> ⚠️ **EXPERIMENTAL LABORATORY (`103KNN.Neuromorphic 1.0.1-alpha.8`) — SUBJECT TO CHANGE**
 >
 > This repository is an experimental testbed for the `103KNN.Neuromorphic` pre-release engine across 11 interactive environments. **Most game environments, sensors, reward shaping, physics, and scoring rules are under active iteration and subject to change** as experiments evolve.
 >
@@ -26,6 +28,21 @@
 | Untrained Baseline (`ε = 0.10`) | After Training (`103knn_pong_checkpoint.json`) |
 |---|---|
 | ![NeuroPong Untrained](docs/media/pong-untrained.gif) | ![NeuroPong Trained](docs/media/pong-trained.gif) |
+
+## Interactive SHD Spoken-Digit Showcase (`🎙 SHD Demo`)
+
+> **"At iso-parameters, 103KNN outperforms the multi-tau kernel MLP on SHD: +2 pp on validation and +10 pp with new speakers, nearly free silence; dense-burst latency is still higher."**
+
+Open it from the top toolbar (**`🎙 SHD Demo`** button) to inspect a 700-channel spoken-digit event cascade side by side (`103KNN Base CE+Adam H=188`, `135,568` params vs `Rival MLP 2100→64→20`, `135,764` params), `TryDecideEarly` margin exit, **`Shuffle Times`** honesty control, live silence benchmark, and an **`🌐 EN / ES`** language toggle.
+
+*Disclosure: `shd_test` was previously seen in the failed 2b run; the official test run was a single frozen evaluation at fixed epoch 12 with no post-test tuning. Val uses same speakers as train.*
+
+| Split (5 seeds, fixed ep 12) | Rival MLP (`135,764` params) | 103KNN `H=188` (`135,568` params) | Paired Δ | Wins |
+|---|---:|---:|---:|---:|
+| **Val** *(same speakers)* | `62.43 ± 2.19%` | **`64.38 ± 1.86%`** | `+1.95 ± 3.81 pp` | `4/5` |
+| **Official Test** *(new speakers)* | `52.16 ± 0.80%` | **`62.15 ± 2.24%`** | **`+9.99 ± 2.93 pp`** | **`5/5`** |
+
+Controls on Official Test: timestamp shuffle **`7.36%`** (`−54.79 pp`), silence **`0.0542 µs`** (`0` hidden ops), dense-burst **`p50 = 1,327.1 µs`** (higher than a static dense MLP pass). Reproducible harness: [`103KNN/benchmarks/ShdBenchmark`](https://github.com/sharkcode1001/103KNN/tree/master/benchmarks/ShdBenchmark).
 
 ---
 
