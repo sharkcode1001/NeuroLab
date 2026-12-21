@@ -51,6 +51,12 @@
                             Style="{StaticResource NeuroButton}"
                             Padding="10,5" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"
                             ToolTip="Open the 700-channel SHD Spoken Digit Cascade showcase (103KNN H=188 vs 3-tau Rival MLP)"/>
+                    <Button x:Name="TemporalLabButton"
+                            Click="TemporalLabButton_Click"
+                            Content="⏱ Temporal Lab"
+                            Style="{StaticResource NeuroButton}"
+                            Padding="10,5" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"
+                            ToolTip="Open NeuroPulse and NeuroSonar — 2 native event-driven games built for 103KNN.Temporal (K=3)"/>
                 </StackPanel>
 
                 <!-- KPI CARDS -->
