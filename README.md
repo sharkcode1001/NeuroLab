@@ -145,7 +145,7 @@ dotnet test -c Release --no-build
 dotnet run --project NeuroLab/NeuroLab.csproj -c Release
 ```
 
-`103KNN.Neuromorphic` (`1.0.1-alpha.2`) is restored automatically from [NuGet.org](https://www.nuget.org/packages/103KNN.Neuromorphic/1.0.1-alpha.2).
+`103KNN.Neuromorphic` (`1.0.1-alpha.10`) is restored automatically from [NuGet.org](https://www.nuget.org/packages/103KNN.Neuromorphic/1.0.1-alpha.10).
 
 ---
 
