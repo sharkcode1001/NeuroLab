@@ -4,7 +4,7 @@
 
 ![.NET](https://img.shields.io/badge/.NET-10.0%20Windows-purple)
 ![WPF](https://img.shields.io/badge/UI-WPF%20Desktop-0E7490)
-![Engine](https://img.shields.io/badge/103KNN.Neuromorphic-1.0.1--alpha.8-22D3EE)
+![Engine](https://img.shields.io/badge/103KNN.Neuromorphic-1.0.1--alpha.10-22D3EE)
 ![Build](https://github.com/sharkcode1001/NeuroLab/actions/workflows/build.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-GPLv3%20%2F%20Commercial-blue)
 
@@ -14,7 +14,7 @@
 
 ---
 
-> ⚠️ **EXPERIMENTAL LABORATORY (`103KNN.Neuromorphic 1.0.1-alpha.8`) — SUBJECT TO CHANGE**
+> ⚠️ **EXPERIMENTAL LABORATORY (`103KNN.Neuromorphic 1.0.1-alpha.10`) — SUBJECT TO CHANGE**
 >
 > This repository is an experimental testbed for the `103KNN.Neuromorphic` pre-release engine across 11 interactive environments. **Most game environments, sensors, reward shaping, physics, and scoring rules are under active iteration and subject to change** as experiments evolve.
 >

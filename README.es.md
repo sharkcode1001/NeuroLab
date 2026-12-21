@@ -4,13 +4,13 @@
 
 ![.NET](https://img.shields.io/badge/.NET-10.0%20Windows-purple)
 ![WPF](https://img.shields.io/badge/UI-WPF%20Desktop-0E7490)
-![Engine](https://img.shields.io/badge/103KNN.Neuromorphic-1.0.1--alpha.8-22D3EE)
+![Engine](https://img.shields.io/badge/103KNN.Neuromorphic-1.0.1--alpha.10-22D3EE)
 ![Build](https://github.com/sharkcode1001/NeuroLab/actions/workflows/build.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-GPLv3%20%2F%20Commercial-blue)
 
 **Un laboratorio interactivo WPF en .NET 10 con 11 entornos experimentales en tiempo real y el escaparate SHD de audio, impulsados por el motor SNN en C# puro [`103KNN.Neuromorphic`](https://github.com/sharkcode1001/103KNN).**
 
-> ⚠️ **LABORATORIO EXPERIMENTAL (`103KNN.Neuromorphic 1.0.1-alpha.8`) — SUJETO A CAMBIOS**  
+> ⚠️ **LABORATORIO EXPERIMENTAL (`103KNN.Neuromorphic 1.0.1-alpha.10`) — SUJETO A CAMBIOS**  
 > Todo el entrenamiento e inferencia corren 100% en CPU con C# puro, sin dependencias de Python ni `libtorch`.
 
 ## Escaparate interactivo de dígitos hablados SHD (`🎙 SHD Demo`)
