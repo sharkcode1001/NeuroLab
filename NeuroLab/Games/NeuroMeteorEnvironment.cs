@@ -12,8 +12,8 @@ namespace NeuroLab.Games;
 /// </summary>
 public sealed class NeuroMeteorEnvironment : IGameEnvironment
 {
-    public const int TotalFramesPerWave = 46;
-    public const int DecisionFrame = 30;
+    public const int TotalFramesPerWave = 58;
+    public const int DecisionFrame = 38;
 
     private readonly NeuroPulseGame _core = new(seed: 103);
     private TemporalRoundResult? _lastResult;
@@ -22,10 +22,12 @@ public sealed class NeuroMeteorEnvironment : IGameEnvironment
     private int _totalWins;
     private int _totalRounds;
     private bool _scoredThisWave;
+    private bool _isSilenceWave;
     private float _shipY = 0.375f;
     private float _targetShipY = 0.375f;
     private float _scrollOffset;
     private float _laserTimer;
+    private float _hitFlashTimer;
 
     public string Id => "meteor";
     public string DisplayName => "NeuroMeteor";
@@ -44,12 +46,14 @@ public sealed class NeuroMeteorEnvironment : IGameEnvironment
     public NeuroPulseGame Core => _core;
     public TemporalRoundResult? LastResult => _lastResult;
     public int WaveFrame => _frame;
-    public float WaveProgress => Math.Clamp(_frame / (float)DecisionFrame, 0f, 1f);
-    public float MeteorProgress => Math.Clamp(_frame / (float)(DecisionFrame + 6), 0f, 1.15f);
+    public float WaveProgress => Math.Clamp(_frame / (float)TotalFramesPerWave, 0f, 1f);
+    public float MeteorProgress => _frame / (float)TotalFramesPerWave;
+    public float ImpactFraction => DecisionFrame / (float)TotalFramesPerWave;
     public float ShipY => _shipY;
     public float ScrollOffset => _scrollOffset;
     public bool LaserActive => _laserTimer > 0f;
-    public bool IsImpactFlash => _frame >= DecisionFrame && _lastResult != null && !_lastResult.IsSilence;
+    public bool IsImpactFlash => _scoredThisWave && _lastResult != null && !_lastResult.IsSilence;
+    public float HitFlashIntensity => _hitFlashTimer;
     public bool LastWaveWon => _lastResult != null && !_lastResult.IsSilence && _lastResult.PredictedK3 == _lastResult.GameClass;
     public bool ShuffleTimes { get; set; }
     public bool IncludeSilenceWaves { get; set; } = true;
@@ -75,8 +79,13 @@ public sealed class NeuroMeteorEnvironment : IGameEnvironment
         StepCount = 0;
         IsEpisodeOver = false;
         _scoredThisWave = false;
-        bool sil = IncludeSilenceWaves && (_waveIndex % 4 == 3);
-        _lastResult = _core.StepRound(train: false, shuffleTimes: ShuffleTimes, simulateSilence: sil);
+        _hitFlashTimer = 0f;
+        _laserTimer = 0f;
+
+        // Lock ONE wave for its entire flight across the screen — zero mid-flight teleporting!
+        _isSilenceWave = IncludeSilenceWaves && (_waveIndex % 4 == 3);
+        _waveIndex++;
+        _lastResult = _core.StepRound(train: false, shuffleTimes: ShuffleTimes, simulateSilence: _isSilenceWave);
         _targetShipY = (_lastResult != null && !_lastResult.IsSilence && _lastResult.PredictedK3 >= 0)
             ? LaneCenterY(_lastResult.PredictedK3)
             : 0.5f;
@@ -102,31 +111,34 @@ public sealed class NeuroMeteorEnvironment : IGameEnvironment
     {
         StepCount++;
         _frame++;
-        _scrollOffset = (_scrollOffset + 8.0f) % 10000f;
+        _scrollOffset = (_scrollOffset + 7.5f) % 100000f;
         if (_laserTimer > 0f) _laserTimer = Math.Max(0f, _laserTimer - 0.14f);
+        if (_hitFlashTimer > 0f) _hitFlashTimer = Math.Max(0f, _hitFlashTimer - 0.08f);
         IsEpisodeOver = false;
 
-        // Smooth ship banking into predicted safe lane
-        _shipY += (_targetShipY - _shipY) * 0.24f;
+        // Smooth ship glide into the wave's predicted lane BEFORE the meteors arrive
+        float bob = _isSilenceWave ? MathF.Sin(_frame * 0.16f) * 0.015f : 0f;
+        _shipY += ((_targetShipY + bob) - _shipY) * 0.16f;
 
-        if (_frame == 12) _laserTimer = 1.0f;
+        if (!_isSilenceWave && _frame == 18)
+            _laserTimer = 1.0f;
 
+        // At impact frame, score & train WITHOUT replacing _lastResult (so meteors keep flying smoothly!)
         if (_frame == DecisionFrame && !_scoredThisWave)
         {
             _scoredThisWave = true;
-            bool sil = IncludeSilenceWaves && (_waveIndex % 4 == 3);
-            _waveIndex++;
-            _lastResult = _core.StepRound(train: trainLive && !ShuffleTimes, shuffleTimes: ShuffleTimes, simulateSilence: sil);
-
-            if (!_lastResult.IsSilence)
+            if (_lastResult != null && !_lastResult.IsSilence)
             {
-                _targetShipY = LaneCenterY(_lastResult.PredictedK3);
                 _totalRounds++;
                 bool won = _lastResult.PredictedK3 == _lastResult.GameClass;
                 if (won) _totalWins++;
+                _hitFlashTimer = 1.0f;
+
+                if (trainLive && !ShuffleTimes)
+                    _core.TrainBatch(1, learningRate: 0.002f);
+
                 return new StepOutcome(won ? 1f : -0.5f, false, won, _totalWins);
             }
-            _targetShipY = 0.5f;
             return new StepOutcome(0f, false, true, _totalWins);
         }
 

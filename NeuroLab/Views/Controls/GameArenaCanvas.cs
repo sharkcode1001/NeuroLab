@@ -2229,14 +2229,19 @@ public sealed class GameArenaCanvas : FrameworkElement
             return;
         }
 
-        // Fiery spinning meteors hurtling down the 3 danger lanes!
+        // Fiery spinning meteors hurtling smoothly from off-screen right -> past the ship -> off-screen left!
+        // Calibrated so mx == shipX exactly at env.ImpactFraction (no teleporting or abrupt stops).
+        double startX = w + 55.0;
+        double speedPxPerUnit = (startX - shipX) / Math.Max(env.ImpactFraction, 0.05f);
         float mp = env.MeteorProgress;
         for (int l = 0; l < 4; l++)
         {
             if (res.GameClass == l) continue; // safe clear lane!
             double my = playTop + l * laneH + laneH / 2;
-            double mx = w - 20 - mp * (w - shipX - 24);
-            if (mx < -40) continue;
+            // Subtle per-lane offset so the shower looks natural & dynamic
+            double laneLag = ((l % 2) == 0 ? 0.0 : 0.02);
+            double mx = startX - Math.Max(0.0, mp - laneLag) * speedPxPerUnit;
+            if (mx < -95 || mx > w + 95) continue;
 
             // Fiery comet tail
             var tail = new StreamGeometry();
@@ -2250,7 +2255,7 @@ public sealed class GameArenaCanvas : FrameworkElement
             DrawRadialGlow(dc, new Point(mx, my), 24, Color.FromRgb(239, 68, 68), 0.55);
 
             // Jagged spinning rock polygon
-            double rot = env.WaveFrame * 0.18 + l * 1.1;
+            double rot = env.WaveFrame * 0.16 + l * 1.1;
             var rock = new StreamGeometry();
             using (var ctx = rock.Open())
             {
