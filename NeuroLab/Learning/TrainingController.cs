@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using _103KNN.Neuromorphic.Core;
+using _103KNN.Neuromorphic.Training;
 using NeuroLab.Games;
 using NeuroLab.Integration;
 
@@ -9,7 +10,11 @@ namespace NeuroLab.Learning;
 
 public sealed class TrainingConfig
 {
-    public float LearningRate { get; set; } = 0.008f;
+    public float LearningRate { get; set; } = 0.002f;
+    public bool DecayLearningRate { get; set; } = true;
+    public float LearningRateDecay { get; set; } = 0.996f;
+    public float MinLearningRate { get; set; } = 0.0005f;
+    public bool AutoRestoreBestModel { get; set; } = true;
     public float StdpRate { get; set; } = 0f;
     public int BatchSize { get; set; } = 32;
     public float ExplorationRate { get; set; } = 0.10f;
@@ -42,12 +47,25 @@ public sealed class TrainingController
     private double _episodeLatencySum;
     private long _episodeSpikeSum;
     private int _episodeSteps;
+    private FrozenNeuromorphicNetwork? _targetEvaluator;
+    private int _tdTrainSteps;
+    private int _lastBufferCount;
+    private byte[]? _bestCheckpointBytes;
+    private double _bestRollingSuccessRate = -1.0;
+    private double _bestRollingScore = double.NegativeInfinity;
+    private int _bestEpisode;
+    private int _episodesSinceBest;
+    private int _restoredBestCount;
 
     public TrainingConfig Config { get; } = new();
     public ExperienceBuffer Buffer => _buffer;
     public EvaluationService Evaluation => _evaluation;
     public bool IsTrainingEnabled { get; set; } = true;
     public double LastLoss { get; private set; }
+    public bool HasBestCheckpoint => _bestCheckpointBytes != null;
+    public double BestRollingSuccessRate => Math.Max(0.0, _bestRollingSuccessRate);
+    public int BestEpisode => _bestEpisode;
+    public int RestoredBestCount => _restoredBestCount;
 
     public TrainingController(
         Engine103KnnAdapter adapter,
@@ -70,6 +88,29 @@ public sealed class TrainingController
         _episodeSteps = 0;
     }
 
+    public void ResetBestCheckpoint()
+    {
+        _bestCheckpointBytes = null;
+        _bestRollingSuccessRate = -1.0;
+        _bestRollingScore = double.NegativeInfinity;
+        _bestEpisode = 0;
+        _episodesSinceBest = 0;
+        _restoredBestCount = 0;
+    }
+
+    public bool RestoreBestCheckpoint()
+    {
+        if (_bestCheckpointBytes == null || !_adapter.SupportsFrozenFeedforwardEvaluator)
+            return false;
+
+        _adapter.RestoreCheckpointBytes(_bestCheckpointBytes);
+        _targetEvaluator?.Dispose();
+        _targetEvaluator = null;
+        _tdTrainSteps = 0;
+        _restoredBestCount++;
+        return true;
+    }
+
     /// <summary>
     /// Runs a single step in the environment using 103KNN, records experience, and optionally trains.
     /// </summary>
@@ -80,7 +121,11 @@ public sealed class TrainingController
         if (env is BattleRoyaleEnvironment br && !br.IsHeroAlive)
         {
             _adapter.ClearLastActivity();
-            StepOutcome dormantOutcome = env.Step(0);
+            StepOutcome dormantOutcome;
+            lock (env)
+            {
+                dormantOutcome = env.Step(0);
+            }
             var dormantPred = new AdapterPrediction(Array.Empty<float>(), -1, default, 0);
             EpisodeMetric? dormantCompleted = null;
 
@@ -103,13 +148,20 @@ public sealed class TrainingController
 
                 _evaluation.RecordEpisode(dormantCompleted);
                 ResetEpisodeAccumulators();
-                env.Reset();
+                lock (env)
+                {
+                    env.Reset();
+                }
             }
 
             return (dormantPred, dormantOutcome, dormantCompleted);
         }
 
-        float[] state = env.GetState();
+        float[] state;
+        lock (env)
+        {
+            state = env.GetState();
+        }
         var pred = _adapter.Predict(state);
 
         int action = pred.SelectedAction;
@@ -118,9 +170,15 @@ public sealed class TrainingController
             action = _rng.Next(env.OutputDim);
         }
 
-        float[]? oracle = Config.UseGuidedLearning ? env.GetOracleTarget() : null;
-        StepOutcome outcome = env.Step(action);
-        float[] nextState = outcome.EpisodeEnded ? Array.Empty<float>() : env.GetState();
+        float[]? oracle;
+        StepOutcome outcome;
+        float[] nextState;
+        lock (env)
+        {
+            oracle = Config.UseGuidedLearning ? env.GetOracleTarget() : null;
+            outcome = env.Step(action);
+            nextState = outcome.EpisodeEnded ? Array.Empty<float>() : env.GetState();
+        }
 
         _episodeReward += outcome.Reward;
         _episodeLatencySum += pred.LatencyMs;
@@ -136,7 +194,7 @@ public sealed class TrainingController
                 CommitTrajectoryReturns(env.OutputDim, gamma: Config.Gamma);
             }
 
-            if (_buffer.Count >= Math.Min(16, Config.BatchSize))
+            if (_episodeSteps % 4 == 0 && _buffer.Count >= Math.Min(16, Config.BatchSize))
             {
                 float loss = TrainFromBuffer(env.OutputDim);
                 LastLoss = loss;
@@ -150,7 +208,7 @@ public sealed class TrainingController
         {
             if (allowTraining && _episodeTrajectory.Count > 0)
             {
-                CommitTrajectoryReturns(env.OutputDim, gamma: Config.Gamma);
+                CommitTrajectoryReturns(env.OutputDim, gamma: Config.Gamma, isElite: outcome.IsSuccess);
                 for (int u = 0; u < 2 && _buffer.Count >= Math.Min(16, Config.BatchSize); u++)
                 {
                     float loss = TrainFromBuffer(env.OutputDim);
@@ -177,6 +235,45 @@ public sealed class TrainingController
 
             _evaluation.RecordEpisode(completed);
 
+            if (allowTraining && _evaluation.TotalEpisodes >= 20)
+            {
+                double curSuccess = _evaluation.RollingSuccessRate;
+                double curScore = _evaluation.RollingScore;
+                bool isBetter = curSuccess > _bestRollingSuccessRate + 0.01 ||
+                                (Math.Abs(curSuccess - _bestRollingSuccessRate) <= 0.01 && curScore > _bestRollingScore);
+                if (isBetter)
+                {
+                    _bestRollingSuccessRate = curSuccess;
+                    _bestRollingScore = curScore;
+                    _bestEpisode = nextEp;
+                    _episodesSinceBest = 0;
+                    _bestCheckpointBytes = _adapter.SupportsFrozenFeedforwardEvaluator
+                        ? _adapter.CaptureCheckpointBytes()
+                        : null;
+                }
+                else
+                {
+                    _episodesSinceBest++;
+                    if (Config.AutoRestoreBestModel &&
+                        _bestCheckpointBytes != null &&
+                        _episodesSinceBest >= 40 &&
+                        _bestRollingSuccessRate >= 10.0 &&
+                        curSuccess + 15.0 < _bestRollingSuccessRate)
+                    {
+                        RestoreBestCheckpoint();
+                        _episodesSinceBest = 0;
+                        if (Config.DecayLearningRate && Config.LearningRate > Config.MinLearningRate)
+                        {
+                            Config.LearningRate = Math.Max(Config.MinLearningRate, Config.LearningRate * 0.7f);
+                        }
+                    }
+                }
+            }
+
+            if (allowTraining && Config.DecayLearningRate && Config.LearningRate > Config.MinLearningRate)
+            {
+                Config.LearningRate = Math.Max(Config.MinLearningRate, Config.LearningRate * Config.LearningRateDecay);
+            }
             if (Config.AnnealExploration && Config.ExplorationRate > Config.MinExploration)
             {
                 Config.ExplorationRate = Math.Max(Config.MinExploration, Config.ExplorationRate * 0.992f);
@@ -187,7 +284,10 @@ public sealed class TrainingController
             }
 
             ResetEpisodeAccumulators();
-            env.Reset();
+            lock (env)
+            {
+                env.Reset();
+            }
         }
 
         return (pred, outcome, completed);
@@ -232,7 +332,48 @@ public sealed class TrainingController
         }
 
         float[][] curQs = needCurStates.Count > 0 ? _adapter.PredictBatch(needCurStates.ToArray()) : Array.Empty<float[]>();
-        float[][] nextQs = needNextStates.Count > 0 ? _adapter.PredictBatch(needNextStates.ToArray()) : Array.Empty<float[]>();
+
+        if (_buffer.Count < _lastBufferCount)
+        {
+            _targetEvaluator?.Dispose();
+            _targetEvaluator = null;
+            _tdTrainSteps = 0;
+        }
+        _lastBufferCount = _buffer.Count;
+
+        float[][] nextQs;
+        if (!_adapter.SupportsFrozenFeedforwardEvaluator)
+        {
+            _targetEvaluator?.Dispose();
+            _targetEvaluator = null;
+            nextQs = needNextStates.Count > 0 ? _adapter.PredictBatch(needNextStates.ToArray()) : Array.Empty<float[]>();
+        }
+        else
+        {
+            int stateDim = needNextStates.Count > 0 ? needNextStates[0].Length : 0;
+            if (_targetEvaluator == null ||
+                (stateDim > 0 && (_targetEvaluator.InputDim != stateDim || _targetEvaluator.OutputDim != outputDim)) ||
+                _tdTrainSteps % 150 == 0)
+            {
+                _targetEvaluator?.Dispose();
+                _targetEvaluator = _adapter.CreateFrozenEvaluator();
+            }
+            if (needNextStates.Count > 0)
+            {
+                nextQs = new float[needNextStates.Count][];
+                for (int k = 0; k < needNextStates.Count; k++)
+                {
+                    var q = new float[outputDim];
+                    _targetEvaluator.Predict(needNextStates[k], q);
+                    nextQs[k] = q;
+                }
+            }
+            else
+            {
+                nextQs = Array.Empty<float[]>();
+            }
+        }
+        _tdTrainSteps++;
 
         var nextQByTransition = new float[transitions.Length][];
         for (int k = 0; k < needNextIdx.Count; k++)
@@ -267,7 +408,7 @@ public sealed class TrainingController
         return _adapter.TrainBatch(tdInputs, tdTargets, Config.LearningRate, Config.StdpRate);
     }
 
-    private void CommitTrajectoryReturns(int outputDim, float gamma)
+    private void CommitTrajectoryReturns(int outputDim, float gamma, bool isElite = false)
     {
         float g = 0f;
         float oracleWeight = Config.UseGuidedLearning ? Config.OracleWeight : 0f;
@@ -285,8 +426,10 @@ public sealed class TrainingController
                 step.Oracle,
                 oracleWeight);
 
-            float priority = 1.0f + Math.Min(8.0f, Math.Abs(step.Reward) * 0.5f + Math.Abs(g) * 0.25f);
-            _buffer.Add(step.State, step.Action, step.Reward, target, priority, step.NextState, step.Done, step.Oracle);
+            float priority = (step.Reward > 0f || g > 0f)
+                ? 1.0f + Math.Min(8.0f, Math.Max(0f, step.Reward) * 0.5f + Math.Max(0f, g) * 0.25f)
+                : 1.0f + Math.Min(2.0f, Math.Abs(step.Reward) * 0.05f);
+            _buffer.Add(step.State, step.Action, step.Reward, target, priority, step.NextState, step.Done, step.Oracle, isElite);
         }
 
         _episodeTrajectory.Clear();
@@ -305,7 +448,10 @@ public sealed class TrainingController
     {
         await Task.Run(() =>
         {
-            env.Reset();
+            lock (env)
+            {
+                env.Reset();
+            }
             ResetEpisodeAccumulators();
             int completed = 0;
             int safetySteps = 0;
@@ -330,7 +476,10 @@ public sealed class TrainingController
                 }
                 else if (env is not RacerEnvironment && env is not CatchEnvironment && env is not EcosystemEnvironment && env is not DroneEnvironment && env is not BattleRoyaleEnvironment && env is not InfiltratorEnvironment && env is not LanderEnvironment && safetySteps > 1200)
                 {
-                    env.Reset();
+                    lock (env)
+                    {
+                        env.Reset();
+                    }
                     ResetEpisodeAccumulators();
                     completed++;
                     safetySteps = 0;
@@ -338,7 +487,10 @@ public sealed class TrainingController
                 else if ((env is RacerEnvironment || env is CatchEnvironment || env is EcosystemEnvironment || env is DroneEnvironment || env is BattleRoyaleEnvironment || env is InfiltratorEnvironment || env is LanderEnvironment) && safetySteps > 6000)
                 {
                     // Only cap headless batch training if an agent survives 6000+ steps
-                    env.Reset();
+                    lock (env)
+                    {
+                        env.Reset();
+                    }
                     ResetEpisodeAccumulators();
                     completed++;
                     safetySteps = 0;

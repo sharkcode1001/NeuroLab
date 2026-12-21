@@ -54,6 +54,7 @@ public sealed class Engine103KnnAdapter : IDisposable
     public double LastTrainMs => _lastTrainMs;
     public NeuromorphicInferenceMetrics LastMetrics => _lastMetrics;
     public bool IsInitialized => _network != null || _eventNetwork != null || _temporalNetwork != null;
+    public bool SupportsFrozenFeedforwardEvaluator => _network != null;
     public int TrainingSteps => _trainingSteps;
     public NeuromorphicPackageKind ActivePackageKind { get; private set; } = NeuromorphicPackageKind.Core;
     public string ActiveNuGetPackageName => ActivePackageKind switch

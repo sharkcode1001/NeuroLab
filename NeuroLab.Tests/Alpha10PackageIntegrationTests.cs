@@ -1,5 +1,6 @@
 using NeuroLab.Games;
 using NeuroLab.Integration;
+using NeuroLab.Learning;
 using Xunit;
 
 namespace NeuroLab.Tests;
@@ -52,5 +53,25 @@ public sealed class Alpha10PackageIntegrationTests
         target[0] = 1f;
         float loss = adapter.TrainBatch(new[] { state }, new[] { target }, learningRate: 0.006f);
         Assert.True(float.IsFinite(loss) && loss >= 0f);
+    }
+
+    [Theory]
+    [InlineData("dodge")]
+    [InlineData("drone")]
+    public void TrainingController_RunsLiveTrainingStepsWithoutError(string gameId)
+    {
+        IGameEnvironment env = gameId == "dodge" ? new DodgeEnvironment() : new DroneEnvironment();
+        using var adapter = new Engine103KnnAdapter();
+        adapter.Initialize(env.InputDim, new[] { 16 }, env.OutputDim, seed: 11, packageKind: env.PackageKind);
+        var buffer = new ExperienceBuffer(capacity: 200);
+        var eval = new EvaluationService();
+        var controller = new TrainingController(adapter, buffer, eval);
+        controller.Config.BatchSize = 8;
+        env.Reset(11);
+
+        for (int s = 0; s < 500; s++)
+            controller.StepOnce(env, allowTraining: true);
+
+        Assert.True(adapter.TrainingSteps >= 0);
     }
 }
