@@ -34,6 +34,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private readonly InfiltratorEnvironment _infiltrator = new();
     private readonly PulseEnvironment _pulse = new();
     private readonly SonarEnvironment _sonar = new();
+    private readonly NeuroGateEnvironment _gate = new();
 
     private IGameEnvironment _currentGame;
     private int _lastSelectedAction = -1;
@@ -65,6 +66,71 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public bool IsInfiltratorSelected => _currentGame is InfiltratorEnvironment;
     public bool IsPulseSelected => _currentGame is PulseEnvironment;
     public bool IsSonarSelected => _currentGame is SonarEnvironment;
+    public bool IsGateSelected => _currentGame is NeuroGateEnvironment;
+    public bool IsTemporalMode => _currentGame is PulseEnvironment or SonarEnvironment or NeuroGateEnvironment;
+    public bool IsClassicMode => !IsTemporalMode;
+
+    public bool TemporalShuffleTimes
+    {
+        get => _currentGame switch
+        {
+            PulseEnvironment p => p.ShuffleTimes,
+            SonarEnvironment s => s.ShuffleTimes,
+            NeuroGateEnvironment g => g.ShuffleTimes,
+            _ => false
+        };
+        set
+        {
+            if (_currentGame is PulseEnvironment p) p.ShuffleTimes = value;
+            else if (_currentGame is SonarEnvironment s) s.ShuffleTimes = value;
+            else if (_currentGame is NeuroGateEnvironment g) g.ShuffleTimes = value;
+            OnPropertyChanged();
+            VisualsUpdated?.Invoke();
+        }
+    }
+
+    public bool TemporalIncludeSilence
+    {
+        get => _currentGame switch
+        {
+            PulseEnvironment p => p.IncludeSilenceWaves,
+            SonarEnvironment s => s.IncludeSilenceWaves,
+            NeuroGateEnvironment g => g.IncludeSilenceWaves,
+            _ => true
+        };
+        set
+        {
+            if (_currentGame is PulseEnvironment p) p.IncludeSilenceWaves = value;
+            else if (_currentGame is SonarEnvironment s) s.IncludeSilenceWaves = value;
+            else if (_currentGame is NeuroGateEnvironment g) g.IncludeSilenceWaves = value;
+            OnPropertyChanged();
+            VisualsUpdated?.Invoke();
+        }
+    }
+
+    private int _temporalTrainRounds = 600;
+    public int TemporalTrainRounds
+    {
+        get => _temporalTrainRounds;
+        set => SetProperty(ref _temporalTrainRounds, Math.Clamp(value, 50, 10000));
+    }
+
+    private float _temporalLearningRate = 0.002f;
+    public float TemporalLearningRate
+    {
+        get => _temporalLearningRate;
+        set => SetProperty(ref _temporalLearningRate, Math.Clamp(value, 0.0001f, 0.05f));
+    }
+
+    public string TemporalParamsSummary => _currentGame switch
+    {
+        PulseEnvironment p => $"K=3: {p.Core.ParametersK3:N0}p/{p.Core.StateFloatsK3}s | K=1: {p.Core.ParametersK1:N0}p/{p.Core.StateFloatsK1}s",
+        SonarEnvironment s => $"K=3: {s.Core.ParametersK3:N0}p/{s.Core.StateFloatsK3}s | K=1: {s.Core.ParametersK1:N0}p/{s.Core.StateFloatsK1}s",
+        NeuroGateEnvironment g => $"K=3: {g.Core.ParametersK3:N0}p/{g.Core.StateFloatsK3}s | K=1: {g.Core.ParametersK1:N0}p/{g.Core.StateFloatsK1}s",
+        _ => "—"
+    };
+
+    public ICommand SelectModeCommand { get; private set; } = null!;
 
     private bool _isRunning;
     public bool IsRunning
@@ -502,6 +568,14 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         {
             if (p is string id) SwitchGame(id);
         });
+        SelectModeCommand = new RelayCommand(p =>
+        {
+            if (p is string mode)
+            {
+                if (mode == "temporal" && !IsTemporalMode) SwitchGame("gate");
+                else if (mode == "classic" && IsTemporalMode) SwitchGame("pong");
+            }
+        });
         ToggleRunCommand = new RelayCommand(() => IsRunning = !IsRunning);
         Train50Command = new RelayCommand(async () => await RunHeadlessAsync(50, train: true), () => !IsBusyHeadless);
         Train100Command = new RelayCommand(async () => await RunHeadlessAsync(100, train: true), () => !IsBusyHeadless);
@@ -565,10 +639,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             "infiltrator" => _infiltrator,
             "pulse" => _pulse,
             "sonar" => _sonar,
+            "gate" => _gate,
             _ => _pong
         };
 
-        _timer.Interval = (_currentGame is PongEnvironment || _currentGame is RacerEnvironment || _currentGame is LanderEnvironment || _currentGame is DodgeEnvironment || _currentGame is CatchEnvironment || _currentGame is DroneEnvironment || _currentGame is BattleRoyaleEnvironment || _currentGame is PulseEnvironment || _currentGame is SonarEnvironment)
+        _timer.Interval = (_currentGame is PongEnvironment || _currentGame is RacerEnvironment || _currentGame is LanderEnvironment || _currentGame is DodgeEnvironment || _currentGame is CatchEnvironment || _currentGame is DroneEnvironment || _currentGame is BattleRoyaleEnvironment || _currentGame is PulseEnvironment || _currentGame is SonarEnvironment || _currentGame is NeuroGateEnvironment)
             ? TimeSpan.FromMilliseconds(28)
             : ((_currentGame is EcosystemEnvironment || _currentGame is InfiltratorEnvironment)
                 ? TimeSpan.FromMilliseconds(45)
@@ -587,6 +662,12 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsInfiltratorSelected));
         OnPropertyChanged(nameof(IsPulseSelected));
         OnPropertyChanged(nameof(IsSonarSelected));
+        OnPropertyChanged(nameof(IsGateSelected));
+        OnPropertyChanged(nameof(IsTemporalMode));
+        OnPropertyChanged(nameof(IsClassicMode));
+        OnPropertyChanged(nameof(TemporalShuffleTimes));
+        OnPropertyChanged(nameof(TemporalIncludeSilence));
+        OnPropertyChanged(nameof(TemporalParamsSummary));
 
         RebuildNetwork();
     }
@@ -628,6 +709,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         if (_currentGame is InfiltratorEnvironment inf) inf.ResetStats();
         if (_currentGame is PulseEnvironment pe) pe.ResetBrain(103);
         if (_currentGame is SonarEnvironment se) se.ResetBrain(207);
+        if (_currentGame is NeuroGateEnvironment ge) ge.ResetBrain(311);
         _controller.ResetEpisodeAccumulators();
         _controller.ResetBestCheckpoint();
         _lastSelectedAction = -1;
@@ -658,7 +740,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         double lastLat = 0;
         long lastSpikes = 0;
 
-        if (_currentGame is PulseEnvironment or SonarEnvironment)
+        if (_currentGame is PulseEnvironment or SonarEnvironment or NeuroGateEnvironment)
         {
             for (int i = 0; i < steps; i++)
             {
@@ -675,14 +757,22 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                     selAction = pe.LastResult?.PredictedK3 ?? -1;
                     loss = pe.LastLoss;
                 }
-                else
+                else if (_currentGame is SonarEnvironment se)
                 {
-                    var se = (SonarEnvironment)_currentGame;
                     outcome = se.AdvanceFrame(IsTrainingLive);
                     latMs = se.LastLatencyMs;
                     spikes = se.LastHiddenEvents;
                     selAction = se.LastResult?.PredictedK3 ?? -1;
                     loss = se.LastLoss;
+                }
+                else
+                {
+                    var ge = (NeuroGateEnvironment)_currentGame;
+                    outcome = ge.AdvanceFrame(IsTrainingLive);
+                    latMs = ge.LastLatencyMs;
+                    spikes = ge.LastHiddenEvents;
+                    selAction = ge.LastResult?.PredictedK3 ?? -1;
+                    loss = ge.LastLoss;
                 }
                 _lastSelectedAction = selAction;
                 lastLat = latMs;
@@ -777,25 +867,30 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         {
             if (_currentGame is PulseEnvironment pe)
             {
-                int rounds = Math.Max(episodes, 100);
+                int rounds = Math.Max(episodes, TemporalTrainRounds);
                 await Task.Run(() => pe.TrainBatchAndEval(rounds, train), _headlessCts.Token);
                 _evaluation.RecordEpisode(new EpisodeMetric(
                     _evaluation.TotalEpisodes + 1, pe.LastEvalK3 * 100.0, pe.LastEvalK3,
                     pe.LastEvalK3, pe.LastLoss, pe.LastLatencyMs, pe.LastHiddenEvents, pe.LastEvalK3 >= 0.70));
-                StatusText = train
-                    ? $"TEMPORAL K=3: {pe.LastEvalK3 * 100:F1}% | K=1: {pe.LastEvalK1 * 100:F1}% | SHUF: {pe.LastEvalShuffle * 100:F1}%"
-                    : $"EVAL K=3: {pe.LastEvalK3 * 100:F1}% | K=1: {pe.LastEvalK1 * 100:F1}% | SHUF: {pe.LastEvalShuffle * 100:F1}%";
+                StatusText = $"K=3: {pe.LastEvalK3 * 100:F1}% | K=1: {pe.LastEvalK1 * 100:F1}% | SHUF: {pe.LastEvalShuffle * 100:F1}%";
             }
             else if (_currentGame is SonarEnvironment se)
             {
-                int rounds = Math.Max(episodes, 100);
+                int rounds = Math.Max(episodes, TemporalTrainRounds);
                 await Task.Run(() => se.TrainBatchAndEval(rounds, train), _headlessCts.Token);
                 _evaluation.RecordEpisode(new EpisodeMetric(
                     _evaluation.TotalEpisodes + 1, se.LastEvalK3 * 100.0, se.LastEvalK3,
                     se.LastEvalK3, se.LastLoss, se.LastLatencyMs, se.LastHiddenEvents, se.LastEvalK3 >= 0.60));
-                StatusText = train
-                    ? $"TEMPORAL K=3: {se.LastEvalK3 * 100:F1}% | K=1: {se.LastEvalK1 * 100:F1}% | SHUF: {se.LastEvalShuffle * 100:F1}%"
-                    : $"EVAL K=3: {se.LastEvalK3 * 100:F1}% | K=1: {se.LastEvalK1 * 100:F1}% | SHUF: {se.LastEvalShuffle * 100:F1}%";
+                StatusText = $"K=3: {se.LastEvalK3 * 100:F1}% | K=1: {se.LastEvalK1 * 100:F1}% | SHUF: {se.LastEvalShuffle * 100:F1}%";
+            }
+            else if (_currentGame is NeuroGateEnvironment ge)
+            {
+                int rounds = Math.Max(episodes, TemporalTrainRounds);
+                await Task.Run(() => ge.TrainBatchAndEval(rounds, train, TemporalLearningRate), _headlessCts.Token);
+                _evaluation.RecordEpisode(new EpisodeMetric(
+                    _evaluation.TotalEpisodes + 1, ge.LastEvalK3 * 100.0, ge.LastEvalK3,
+                    ge.LastEvalK3, ge.LastLoss, ge.LastLatencyMs, ge.LastHiddenEvents, ge.LastEvalK3 >= 0.70));
+                StatusText = $"K=3: {ge.LastEvalK3 * 100:F1}% | K=1: {ge.LastEvalK1 * 100:F1}% | SHUF: {ge.LastEvalShuffle * 100:F1}%";
             }
             else
             {

@@ -129,50 +129,80 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Text="EXPERIMENTS (13)" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="4,0,0,6"/>
+                    <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="🧠 Neuromorphic" Command="{Binding SelectModeCommand}" CommandParameter="classic"
+                                    Margin="0,0,3,0" Padding="4,5" FontSize="10.2" FontWeight="Bold"
+                                    Style="{StaticResource TabButton}" Tag="{Binding IsClassicMode}"/>
+                            <Button Grid.Column="1" Content="⏱ Temporal" Command="{Binding SelectModeCommand}" CommandParameter="temporal"
+                                    Margin="3,0,0,0" Padding="4,5" FontSize="10.2" FontWeight="Bold"
+                                    Style="{StaticResource TabButton}" Tag="{Binding IsTemporalMode}"/>
+                        </Grid>
+                        <TextBlock Text="NEUROMORPHIC GAMES (11)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="4,8,0,0"
+                                   Visibility="{Binding IsClassicMode, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Text="103KNN.TEMPORAL GAMES (3)" FontSize="10" FontWeight="Bold" Foreground="#34D399" Margin="4,8,0,0"
+                                   Visibility="{Binding IsTemporalMode, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
 
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8">
                         <StackPanel>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="pong" Tag="{Binding IsPongSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="🏓 NeuroPong" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="snake" Tag="{Binding IsSnakeSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="🐍 NeuroSnake" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="maze" Tag="{Binding IsMazeSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="🧭 NeuroMaze" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="racer" Tag="{Binding IsRacerSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="🏎️ NeuroRacer" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="catch" Tag="{Binding IsCatchSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="🎯 NeuroCatch" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="ecosystem" Tag="{Binding IsEcosystemSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="🧬 NeuroEcosystem" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="dodge" Tag="{Binding IsDodgeSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="⚡ NeuroDodge" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="drone" Tag="{Binding IsDroneSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="🛸 NeuroDrone" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="lander" Tag="{Binding IsLanderSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="🚀 NeuroLander" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="royale" Tag="{Binding IsRoyaleSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="🤖 NeuroRoyale (30)" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="infiltrator" Tag="{Binding IsInfiltratorSelected}" Style="{StaticResource ExperimentButton}">
-                                <TextBlock Text="🕵️ NeuroInfiltrator" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <Separator Background="{StaticResource BorderSubtle}" Margin="4,4"/>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="pulse" Tag="{Binding IsPulseSelected}" Style="{StaticResource ExperimentButton}" ToolTip="103KNN.Temporal K=3 (native event sequence lock)">
-                                <TextBlock Text="⚡ NeuroPulse [T]" FontSize="12.5" FontWeight="SemiBold" Foreground="#34D399"/>
-                            </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="sonar" Tag="{Binding IsSonarSelected}" Style="{StaticResource ExperimentButton}" Margin="0,0,0,2" ToolTip="103KNN.Temporal K=3 (native echo radar with real silence)">
-                                <TextBlock Text="📡 NeuroSonar [T]" FontSize="12.5" FontWeight="SemiBold" Foreground="#34D399"/>
-                            </Button>
+                            <!-- 103KNN.Neuromorphic Classic 11 Games -->
+                            <StackPanel Visibility="{Binding IsClassicMode, Converter={StaticResource BoolToVis}}">
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="pong" Tag="{Binding IsPongSelected}" Style="{StaticResource ExperimentButton}">
+                                    <TextBlock Text="🏓 NeuroPong" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="snake" Tag="{Binding IsSnakeSelected}" Style="{StaticResource ExperimentButton}">
+                                    <TextBlock Text="🐍 NeuroSnake" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="maze" Tag="{Binding IsMazeSelected}" Style="{StaticResource ExperimentButton}">
+                                    <TextBlock Text="🧭 NeuroMaze" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="racer" Tag="{Binding IsRacerSelected}" Style="{StaticResource ExperimentButton}">
+                                    <TextBlock Text="🏎️ NeuroRacer" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="catch" Tag="{Binding IsCatchSelected}" Style="{StaticResource ExperimentButton}">
+                                    <TextBlock Text="🎯 NeuroCatch" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="ecosystem" Tag="{Binding IsEcosystemSelected}" Style="{StaticResource ExperimentButton}">
+                                    <TextBlock Text="🧬 NeuroEcosystem" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="dodge" Tag="{Binding IsDodgeSelected}" Style="{StaticResource ExperimentButton}">
+                                    <TextBlock Text="⚡ NeuroDodge" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="drone" Tag="{Binding IsDroneSelected}" Style="{StaticResource ExperimentButton}">
+                                    <TextBlock Text="🛸 NeuroDrone" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="lander" Tag="{Binding IsLanderSelected}" Style="{StaticResource ExperimentButton}">
+                                    <TextBlock Text="🚀 NeuroLander" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="royale" Tag="{Binding IsRoyaleSelected}" Style="{StaticResource ExperimentButton}">
+                                    <TextBlock Text="🤖 NeuroRoyale (30)" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="infiltrator" Tag="{Binding IsInfiltratorSelected}" Style="{StaticResource ExperimentButton}" Margin="0,0,0,2">
+                                    <TextBlock Text="🕵️ NeuroInfiltrator" FontSize="12.5" FontWeight="SemiBold"/>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- 103KNN.Temporal K=3 Games -->
+                            <StackPanel Visibility="{Binding IsTemporalMode, Converter={StaticResource BoolToVis}}">
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="gate" Tag="{Binding IsGateSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Classic arcade ship: dodge 4 laser doors by reading the 3 beacon flashes!">
+                                    <TextBlock Text="🚀 NeuroGate" FontSize="12.5" FontWeight="SemiBold" Foreground="#34D399"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="pulse" Tag="{Binding IsPulseSelected}" Style="{StaticResource ExperimentButton}" ToolTip="Match the shield lock to the order and timing of 3 traveling pulses.">
+                                    <TextBlock Text="⚡ NeuroPulse" FontSize="12.5" FontWeight="SemiBold" Foreground="#34D399"/>
+                                </Button>
+                                <Button Command="{Binding SelectGameCommand}" CommandParameter="sonar" Tag="{Binding IsSonarSelected}" Style="{StaticResource ExperimentButton}" Margin="0,0,0,2" ToolTip="Submarine echo radar with real silence frames (0 SynOps).">
+                                    <TextBlock Text="📡 NeuroSonar" FontSize="12.5" FontWeight="SemiBold" Foreground="#34D399"/>
+                                </Button>
+                                <Border Background="#0B1120" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="2,10,2,2">
+                                    <TextBlock Text="103KNN.Temporal (K=3)&#x0a;Uses 3 log-spaced time memories (50 ms / 250 ms / 1.25 s).&#x0a;&#x0a;• Classic games stay in the Neuromorphic tab.&#x0a;• Press Train, then Run Live!&#x0a;• Toggle Shuffle Times on the right to verify accuracy drops to ~25%."
+                                               TextWrapping="Wrap" FontSize="10.2" Foreground="{StaticResource TextSecondary}" LineHeight="15"/>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
 
@@ -457,8 +487,14 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-                        <TextBlock Text="LIVE 103KNN SPIKING TOPOLOGY" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,8"/>
-                        <controls:NeuralNetworkVisualizer x:Name="NetworkVisualizer" Grid.Row="1"/>
+                        <TextBlock Text="LIVE 103KNN SPIKING TOPOLOGY" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,8"
+                                   Visibility="{Binding IsClassicMode, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Text="103KNN.TEMPORAL K=3 — ARCHITECTURE &amp; METRICS" FontSize="11" FontWeight="Bold" Foreground="#34D399" Margin="0,0,0,8"
+                                   Visibility="{Binding IsTemporalMode, Converter={StaticResource BoolToVis}}"/>
+                        <controls:NeuralNetworkVisualizer x:Name="NetworkVisualizer" Grid.Row="1"
+                                                            Visibility="{Binding IsClassicMode, Converter={StaticResource BoolToVis}}"/>
+                        <controls:TemporalVisualizerControl x:Name="TemporalVisualizer" Grid.Row="1"
+                                                            Visibility="{Binding IsTemporalMode, Converter={StaticResource BoolToVis}}"/>
                     </Grid>
                 </Border>
 
@@ -478,7 +514,8 @@
 
                 <Border Grid.Row="2" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSubtle}"
                         BorderThickness="1" CornerRadius="10" Padding="12">
-                    <StackPanel>
+                    <Grid>
+                        <StackPanel Visibility="{Binding IsClassicMode, Converter={StaticResource BoolToVis}}">
                         <DockPanel Margin="0,0,0,6">
                             <TextBlock Text="103KNN NETWORK CONFIG" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
@@ -537,7 +574,35 @@
                         <TextBlock Text="{Binding NeuralDetailsText}" FontSize="9.8" Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"
                                    TextTrimming="CharacterEllipsis"
                                    Visibility="{Binding ShowPredictionDetails, Converter={StaticResource BoolToVis}}"/>
-                    </StackPanel>
+                        </StackPanel>
+
+                        <!-- DEDICATED 103KNN.TEMPORAL CONFIG PANEL -->
+                        <StackPanel Visibility="{Binding IsTemporalMode, Converter={StaticResource BoolToVis}}">
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock Text="103KNN.TEMPORAL CONFIG" FontSize="11" FontWeight="Bold" Foreground="#34D399" VerticalAlignment="Center"/>
+                                <Button DockPanel.Dock="Right" Content="↺ Reset Brain" Command="{Binding ResetBrainCommand}" Style="{StaticResource NeuroButton}" Padding="7,2" FontSize="9.5"/>
+                            </DockPanel>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                    <TextBlock Text="Train Rounds" FontSize="10" Foreground="{StaticResource TextMuted}"/>
+                                    <TextBox Text="{Binding TemporalTrainRounds, UpdateSourceTrigger=PropertyChanged}" Background="#1E293B" Foreground="#F1F5F9" BorderBrush="#334155" Padding="5,2"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="6,0,0,0">
+                                    <TextBlock Text="Learning Rate (CE+Adam)" FontSize="10" Foreground="{StaticResource TextMuted}"/>
+                                    <TextBox Text="{Binding TemporalLearningRate, UpdateSourceTrigger=PropertyChanged}" Background="#1E293B" Foreground="#F1F5F9" BorderBrush="#334155" Padding="5,2"/>
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,6">
+                                <CheckBox Content="Shuffle Times (control)" IsChecked="{Binding TemporalShuffleTimes}" Foreground="#F472B6" FontWeight="SemiBold" FontSize="10.5" Margin="0,0,14,0"/>
+                                <CheckBox Content="Silence waves (0 SynOps)" IsChecked="{Binding TemporalIncludeSilence}" Foreground="#A78BFA" FontWeight="SemiBold" FontSize="10.5"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding TemporalParamsSummary}" FontSize="10" Foreground="{StaticResource AccentCyan}"/>
+                        </StackPanel>
+                    </Grid>
                 </Border>
             </Grid>
         </Grid>

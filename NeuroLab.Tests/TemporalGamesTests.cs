@@ -35,10 +35,11 @@ public sealed class TemporalGamesTests
     }
 
     [Fact]
-    public void PulseAndSonarEnvironments_CompleteWaves_AndReportZeroSilenceSynOps()
+    public void PulseSonarAndGateEnvironments_CompleteWaves_AndReportZeroSilenceSynOps()
     {
         var pulse = new PulseEnvironment();
         var sonar = new SonarEnvironment();
+        var gate = new NeuroGateEnvironment();
 
         for (int i = 0; i < PulseEnvironment.TotalFramesPerWave; i++)
             pulse.AdvanceFrame(trainLive: false);
@@ -49,5 +50,22 @@ public sealed class TemporalGamesTests
             sonar.AdvanceFrame(trainLive: false);
         Assert.True(sonar.IsEpisodeOver);
         Assert.Equal(0, sonar.Core.LastSilenceSynOps);
+
+        for (int i = 0; i < NeuroGateEnvironment.TotalFramesPerWave; i++)
+            gate.AdvanceFrame(trainLive: false);
+        Assert.True(gate.IsEpisodeOver);
+        Assert.Equal(0, gate.Core.LastSilenceSynOps);
+    }
+
+    [Fact]
+    public void NeuroGate_TrainsWellAboveChance_AndShuffleCollapses()
+    {
+        var gate = new NeuroGateEnvironment();
+        gate.TrainBatchAndEval(1500, train: true, lr: 0.002f);
+
+        Assert.True(gate.LastEvalK3 >= 0.75,
+            $"Expected NeuroGate K=3 >= 0.75, got K3={gate.LastEvalK3:P1}, K1={gate.LastEvalK1:P1}, Shuf={gate.LastEvalShuffle:P1}");
+        Assert.True(gate.LastEvalShuffle <= gate.LastEvalK3 - 0.30,
+            $"Expected shuffle drop >= 30 pp; K3={gate.LastEvalK3:P1}, Shuf={gate.LastEvalShuffle:P1}");
     }
 }

@@ -176,6 +176,9 @@ public sealed class GameArenaCanvas : FrameworkElement
                 case SonarEnvironment sonar:
                     RenderSonar(dc, sonar, w, h);
                     break;
+                case NeuroGateEnvironment gate:
+                    RenderGate(dc, gate, w, h);
+                    break;
             }
         }
     }
@@ -1978,5 +1981,136 @@ public sealed class GameArenaCanvas : FrameworkElement
             : $"Watch the N/E/S/W buoys flash & the target move ({(ccw ? "CCW" : "CW")}, {(retreat ? "retreating" : "approaching")})...";
         dc.DrawText(new FormattedText(status, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 12.5,
             env.IsImpactFlash ? (env.LastWaveWon ? EmeraldBrush : CoralBrush) : RoyaleHistTextBrush, dpi), new Point(22, h - 30));
+    }
+
+    private void RenderGate(DrawingContext dc, NeuroGateEnvironment env, double w, double h)
+    {
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var res = env.LastResult;
+
+        // Scrolling starfield background
+        var starBrush = new SolidColorBrush(Color.FromArgb(145, 226, 232, 240));
+        for (int s = 0; s < 28; s++)
+        {
+            double speed = 0.5 + (s % 4) * 0.45;
+            double sx = w - ((env.ScrollOffset * speed + s * 197.3) % Math.Max(w, 1));
+            double sy = 56 + ((s * 83.7) % Math.Max(h - 90, 40));
+            double sr = (s % 3 == 0) ? 1.8 : 1.1;
+            dc.DrawEllipse(starBrush, null, new Point(sx, sy), sr, sr);
+        }
+
+        // Top HUD bar
+        dc.DrawRoundedRectangle(RoyaleHudBg, BorderPen, new Rect(12, 10, w - 24, 36), 8, 8);
+        string accTxt = env.LastEvalK3 > 0 ? $"{env.LastEvalK3 * 100:F1}%" : $"{env.Core.RollingAccuracyK3 * 100:F1}%";
+        string k1Txt = env.LastEvalK1 > 0 ? $"{env.LastEvalK1 * 100:F1}%" : $"{env.Core.RollingAccuracyK1 * 100:F1}%";
+        string shufTxt = env.LastEvalShuffle > 0 ? $"{env.LastEvalShuffle * 100:F1}%" : "—";
+        string hud = $"🚀 NeuroGate  |  K=3 ACC: {accTxt}  |  K=1: {k1Txt}  |  SHUFFLE: {shufTxt}  |  SCORE: {env.TotalWins}/{env.TotalRounds}  |  SILENCE: {env.Core.LastSilenceSynOps} SynOps";
+        dc.DrawText(new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11.2, CyanGlow, dpi), new Point(22, 20));
+
+        // 3 Warning Beacon Lights (TOP / MID / BOT) so player immediately sees the flash pattern
+        double playTop = 104;
+        double playBottom = h - 42;
+        double playH = Math.Max(120, playBottom - playTop);
+        float tNow = env.WaveProgress * env.Core.DurationSeconds;
+        string[] bNames = { "TOP", "MID", "BOT" };
+        Color[] bCols = { Color.FromRgb(52, 211, 153), Color.FromRgb(251, 191, 36), Color.FromRgb(244, 114, 182) };
+        double beaconStartX = w * 0.5 - 132;
+        for (int b = 0; b < 3; b++)
+        {
+            bool lit = false;
+            if (res != null && !res.IsSilence)
+            {
+                foreach (var ev in res.Events)
+                    if (ev.Source == b + 1 && MathF.Abs(tNow - ev.Timestamp) < 0.085f)
+                        lit = true;
+            }
+            double bx = beaconStartX + b * 108;
+            double by = 74;
+            if (lit) DrawRadialGlow(dc, new Point(bx, by), 30, bCols[b], 0.72);
+            dc.DrawEllipse(lit ? new SolidColorBrush(bCols[b]) : new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                new Pen(new SolidColorBrush(bCols[b]), 2.0), new Point(bx, by), lit ? 13 : 10, lit ? 13 : 10);
+            dc.DrawText(new FormattedText(bNames[b], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, lit ? Brushes.White : RoyaleHistTextBrush, dpi),
+                new Point(bx + 18, by - 7));
+        }
+
+        // Hero spaceship on left
+        double shipX = 110;
+        double shipY = playTop + env.ShipY * playH;
+        // Thruster flame
+        var flame = new StreamGeometry();
+        using (var ctx = flame.Open())
+        {
+            double flick = 14 + (env.WaveFrame % 4) * 4;
+            ctx.BeginFigure(new Point(shipX - 18, shipY - 7), true, true);
+            ctx.LineTo(new Point(shipX - 18 - flick, shipY), true, false);
+            ctx.LineTo(new Point(shipX - 18, shipY + 7), true, false);
+        }
+        dc.DrawGeometry(AmberBrush, null, flame);
+        // Ship hull
+        var hull = new StreamGeometry();
+        using (var ctx = hull.Open())
+        {
+            ctx.BeginFigure(new Point(shipX + 24, shipY), true, true);
+            ctx.LineTo(new Point(shipX - 18, shipY - 15), true, false);
+            ctx.LineTo(new Point(shipX - 10, shipY), true, false);
+            ctx.LineTo(new Point(shipX - 18, shipY + 15), true, false);
+        }
+        Color shipCol = env.IsImpactFlash
+            ? (env.LastWaveWon ? Color.FromRgb(52, 211, 153) : Color.FromRgb(248, 113, 113))
+            : Color.FromRgb(34, 211, 238);
+        DrawRadialGlow(dc, new Point(shipX, shipY), 32, shipCol, env.IsImpactFlash ? 0.65 : 0.30);
+        dc.DrawGeometry(new SolidColorBrush(shipCol), RoyaleLootPen, hull);
+
+        if (res == null || res.IsSilence)
+        {
+            var silTxt = new FormattedText("🔇 CRUISE SILENCE — 0 SynOps (CPU sleeping)", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 18, new SolidColorBrush(Color.FromRgb(167, 139, 250)), dpi);
+            dc.DrawText(silTxt, new Point((w - silTxt.Width) / 2, playTop + playH / 2 - 12));
+            return;
+        }
+
+        // Approaching 4-door laser wall
+        double wallX = w - 135 - env.WaveProgress * (w - 135 - (shipX + 46));
+        double doorH = playH / 4.0;
+        for (int d = 0; d < 4; d++)
+        {
+            double dy = playTop + d * doorH + 5;
+            double dh = doorH - 10;
+            bool isSafe = res.GameClass == d;
+            bool isPred = res.PredictedK3 == d;
+
+            if (env.IsImpactFlash && isSafe)
+            {
+                // Open safe gate!
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(65, 52, 211, 153)),
+                    new Pen(EmeraldBrush, 3.0), new Rect(wallX, dy, 26, dh), 6, 6);
+                dc.DrawText(new FormattedText("OPEN", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, EmeraldBrush, dpi),
+                    new Point(wallX + 34, dy + dh / 2 - 7));
+            }
+            else
+            {
+                Color barCol = env.IsImpactFlash
+                    ? Color.FromRgb(248, 113, 113)
+                    : (isPred ? Color.FromRgb(251, 191, 36) : Color.FromRgb(71, 85, 105));
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(env.IsImpactFlash ? (byte)110 : (byte)65, barCol.R, barCol.G, barCol.B)),
+                    new Pen(new SolidColorBrush(barCol), isPred ? 2.5 : 1.3), new Rect(wallX, dy, 24, dh), 5, 5);
+                dc.DrawText(new FormattedText($"D{d + 1}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.5, Brushes.White, dpi),
+                    new Point(wallX + 32, dy + dh / 2 - 7));
+            }
+
+            if (isPred && !env.IsImpactFlash)
+            {
+                dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(80, 251, 191, 36)), 1.5) { DashStyle = DashStyles.Dash },
+                    new Point(shipX + 26, shipY), new Point(wallX, dy + dh / 2));
+            }
+        }
+
+        // Bottom status strip
+        string status = env.IsImpactFlash
+            ? (env.LastWaveWon
+                ? $"✓ SAFE PASSAGE!  Door {res.GameClass + 1} opened — {env.ActionLabels[res.GameClass]}"
+                : $"✗ LASER HIT!  Ship chose Door {res.PredictedK3 + 1}, open was Door {res.GameClass + 1} ({env.ActionLabels[res.GameClass]})")
+            : "Watch the 3 beacon flashes (TOP/MID/BOT order + early/late) — ship aims for the safe door!";
+        dc.DrawText(new FormattedText(status, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 12.2,
+            env.IsImpactFlash ? (env.LastWaveWon ? EmeraldBrush : CoralBrush) : RoyaleHistTextBrush, dpi), new Point(22, h - 29));
     }
 }

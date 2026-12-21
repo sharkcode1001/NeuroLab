@@ -40,11 +40,47 @@ public partial class MainWindow : Window
     {
         ArenaCanvas.ShowPredictionDetails = _vm.ShowPredictionDetails;
         ArenaCanvas.BindEnvironment(_vm.CurrentGame);
-        NetworkVisualizer.UpdateSnapshot(
-            _vm.GetVisualSnapshot(),
-            _vm.CurrentGame.InputLabels,
-            _vm.CurrentGame.ActionLabels,
-            _vm.LastSelectedAction);
+        if (_vm.IsTemporalMode)
+        {
+            switch (_vm.CurrentGame)
+            {
+                case Games.PulseEnvironment pe:
+                    TemporalVisualizer.UpdateState(
+                        pe.LastResult, pe.InputLabels, pe.ActionLabels, pe.Core.DurationSeconds,
+                        pe.LastEvalK3 > 0 ? pe.LastEvalK3 : pe.Core.RollingAccuracyK3,
+                        pe.LastEvalK1 > 0 ? pe.LastEvalK1 : pe.Core.RollingAccuracyK1,
+                        pe.LastEvalShuffle, pe.Core.ParametersK3, pe.Core.ParametersK1,
+                        pe.Core.StateFloatsK3, pe.Core.StateFloatsK1,
+                        pe.Core.LastSilenceSynOps, pe.Core.LastSilenceLatencyUs);
+                    break;
+                case Games.SonarEnvironment se:
+                    TemporalVisualizer.UpdateState(
+                        se.LastResult, se.InputLabels, se.ActionLabels, se.Core.DurationSeconds,
+                        se.LastEvalK3 > 0 ? se.LastEvalK3 : se.Core.RollingAccuracyK3,
+                        se.LastEvalK1 > 0 ? se.LastEvalK1 : se.Core.RollingAccuracyK1,
+                        se.LastEvalShuffle, se.Core.ParametersK3, se.Core.ParametersK1,
+                        se.Core.StateFloatsK3, se.Core.StateFloatsK1,
+                        se.Core.LastSilenceSynOps, se.Core.LastSilenceLatencyUs);
+                    break;
+                case Games.NeuroGateEnvironment ge:
+                    TemporalVisualizer.UpdateState(
+                        ge.LastResult, ge.InputLabels, ge.ActionLabels, ge.Core.DurationSeconds,
+                        ge.LastEvalK3 > 0 ? ge.LastEvalK3 : ge.Core.RollingAccuracyK3,
+                        ge.LastEvalK1 > 0 ? ge.LastEvalK1 : ge.Core.RollingAccuracyK1,
+                        ge.LastEvalShuffle, ge.Core.ParametersK3, ge.Core.ParametersK1,
+                        ge.Core.StateFloatsK3, ge.Core.StateFloatsK1,
+                        ge.Core.LastSilenceSynOps, ge.Core.LastSilenceLatencyUs);
+                    break;
+            }
+        }
+        else
+        {
+            NetworkVisualizer.UpdateSnapshot(
+                _vm.GetVisualSnapshot(),
+                _vm.CurrentGame.InputLabels,
+                _vm.CurrentGame.ActionLabels,
+                _vm.LastSelectedAction);
+        }
 
         var history = _vm.GetEpisodeHistory();
         string gameId = _vm.CurrentGame.Id;
