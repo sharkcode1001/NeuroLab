@@ -316,11 +316,37 @@ public sealed class Engine103KnnAdapter : IDisposable
 
     public float[][] PredictBatch(float[][] inputs)
     {
+        ArgumentNullException.ThrowIfNull(inputs);
         lock (_sync)
         {
-            if (_network == null)
+            if (!IsInitialized)
                 throw new InvalidOperationException("No initialized network.");
-            return _network.PredictBatch(inputs);
+
+            if (_eventNetwork != null)
+            {
+                var results = new float[inputs.Length][];
+                for (int i = 0; i < inputs.Length; i++)
+                {
+                    var outBuf = new float[OutputDim];
+                    _eventNetwork.ResetState();
+                    _eventNetwork.PredictEvents(EncodeStateAsEvents(inputs[i]), outBuf, out _);
+                    results[i] = outBuf;
+                }
+                return results;
+            }
+            if (_temporalNetwork != null)
+            {
+                var results = new float[inputs.Length][];
+                for (int i = 0; i < inputs.Length; i++)
+                {
+                    var outBuf = new float[OutputDim];
+                    _temporalNetwork.ResetState();
+                    _temporalNetwork.PredictEvents(EncodeStateAsEvents(inputs[i]), outBuf, out _);
+                    results[i] = outBuf;
+                }
+                return results;
+            }
+            return _network!.PredictBatch(inputs);
         }
     }
 

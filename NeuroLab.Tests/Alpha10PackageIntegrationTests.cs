@@ -20,6 +20,9 @@ public sealed class Alpha10PackageIntegrationTests
         var state = game.GetState();
         var pred = adapter.Predict(state);
         Assert.Equal(game.OutputDim, pred.Outputs.Length);
+        var batch = adapter.PredictBatch(new[] { state, state });
+        Assert.Equal(2, batch.Length);
+        Assert.Equal(game.OutputDim, batch[0].Length);
 
         var target = new float[game.OutputDim];
         target[1] = 1f;
@@ -41,6 +44,9 @@ public sealed class Alpha10PackageIntegrationTests
         var state = game.GetState();
         var pred = adapter.Predict(state);
         Assert.Equal(game.OutputDim, pred.Outputs.Length);
+        var batch = adapter.PredictBatch(new[] { state, state });
+        Assert.Equal(2, batch.Length);
+        Assert.Equal(game.OutputDim, batch[0].Length);
 
         var target = new float[game.OutputDim];
         target[0] = 1f;
