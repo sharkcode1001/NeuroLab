@@ -209,8 +209,8 @@
                         </StackPanel>
                     </ScrollViewer>
 
-                    <!-- ADVANCED MULTI-TAB TRAINING CENTER -->
-                    <StackPanel Grid.Row="2">
+                    <!-- ADVANCED MULTI-TAB TRAINING CENTER (Classic Neuromorphic) -->
+                    <StackPanel Grid.Row="2" Visibility="{Binding IsClassicMode, Converter={StaticResource BoolToVis}}">
                         <Separator Background="{StaticResource BorderSubtle}" Margin="0,2,0,6"/>
                         <DockPanel Margin="2,0,2,6">
                             <TextBlock Text="TRAINING CENTER" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
@@ -358,6 +358,60 @@
                                 <Button Grid.Column="1" Content="📂 Load Model" Command="{Binding LoadModelCommand}" Style="{StaticResource NeuroButton}" Padding="4,4" FontSize="10.5" Margin="3,0,0,0"/>
                             </Grid>
                         </Border>
+                    </StackPanel>
+
+                    <!-- DEDICATED WORKING TRAINING CENTER (103KNN.Temporal) -->
+                    <StackPanel Grid.Row="2" Visibility="{Binding IsTemporalMode, Converter={StaticResource BoolToVis}}">
+                        <Separator Background="{StaticResource BorderSubtle}" Margin="0,2,0,6"/>
+                        <DockPanel Margin="2,0,2,6">
+                            <TextBlock Text="TEMPORAL TRAINING" FontSize="11" FontWeight="Bold" Foreground="#34D399" VerticalAlignment="Center"/>
+                            <Border DockPanel.Dock="Right" Background="#162033" CornerRadius="4" Padding="5,2" HorizontalAlignment="Right">
+                                <TextBlock Text="{Binding StatusText}" FontSize="8.5" FontWeight="SemiBold" Foreground="{StaticResource AccentCyan}" TextTrimming="CharacterEllipsis" MaxWidth="110"/>
+                            </Border>
+                        </DockPanel>
+
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="{Binding PlayPauseText}" Command="{Binding ToggleRunCommand}" Style="{StaticResource PrimaryButton}" Padding="6,4" Margin="0,0,4,0"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button Content="1x" Command="{Binding SetSpeedCommand}" CommandParameter="1" Style="{StaticResource TabButton}" Padding="4,2" Margin="1,0"/>
+                                <Button Content="2x" Command="{Binding SetSpeedCommand}" CommandParameter="2" Style="{StaticResource TabButton}" Padding="4,2" Margin="1,0"/>
+                                <Button Content="5x" Command="{Binding SetSpeedCommand}" CommandParameter="5" Style="{StaticResource TabButton}" Padding="4,2" Margin="1,0"/>
+                                <Button Content="10x" Command="{Binding SetSpeedCommand}" CommandParameter="10" Style="{StaticResource TabButton}" Padding="4,2" Margin="1,0"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <DockPanel Margin="0,0,0,5">
+                            <TextBlock Text="Rounds:" FontSize="10" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+                            <TextBox DockPanel.Dock="Right" Text="{Binding TemporalTrainRounds, UpdateSourceTrigger=PropertyChanged}" Width="48" Background="#1E293B" Foreground="#F1F5F9" BorderBrush="#334155" Padding="3,1" HorizontalContentAlignment="Center" FontSize="10.5" Margin="4,0,0,0"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="250" Command="{Binding SetBatchPresetCommand}" CommandParameter="250" Style="{StaticResource TabButton}" Padding="3,1" Margin="1,0"/>
+                                <Button Content="500" Command="{Binding SetBatchPresetCommand}" CommandParameter="500" Style="{StaticResource TabButton}" Padding="3,1" Margin="1,0"/>
+                                <Button Content="1k" Command="{Binding SetBatchPresetCommand}" CommandParameter="1000" Style="{StaticResource TabButton}" Padding="3,1" Margin="1,0"/>
+                                <Button Content="2k" Command="{Binding SetBatchPresetCommand}" CommandParameter="2000" Style="{StaticResource TabButton}" Padding="3,1" Margin="1,0"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="🚀 Train" Command="{Binding TrainBatchCommand}" Style="{StaticResource NeuroButton}" Padding="6,5" Margin="0,0,2,0"/>
+                            <Button Grid.Column="1" Content="🎯 Eval (200)" Command="{Binding EvaluateBatchCommand}" Style="{StaticResource NeuroButton}" Padding="6,5" Margin="2,0,0,0"/>
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="📊 Reset Stats" Command="{Binding ResetMetricsCommand}" Style="{StaticResource TabButton}" Padding="4,4" FontSize="10" Margin="0,0,2,0"/>
+                            <Button Grid.Column="1" Content="↺ Reset Brain" Command="{Binding ResetBrainCommand}" Style="{StaticResource DangerButton}" Padding="4,4" FontSize="10" Margin="2,0,0,0"/>
+                        </Grid>
                     </StackPanel>
                 </Grid>
             </Border>

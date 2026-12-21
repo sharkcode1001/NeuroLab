@@ -604,10 +604,13 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         SetBatchPresetCommand = new RelayCommand(p =>
         {
             if (p != null && int.TryParse(p.ToString(), out int cnt))
-                HeadlessEpisodeCount = cnt;
+            {
+                if (IsTemporalMode) TemporalTrainRounds = cnt;
+                else HeadlessEpisodeCount = cnt;
+            }
         });
-        TrainBatchCommand = new RelayCommand(async () => await RunHeadlessAsync(HeadlessEpisodeCount, train: true), () => !IsBusyHeadless);
-        EvaluateBatchCommand = new RelayCommand(async () => await RunHeadlessAsync(Math.Min(HeadlessEpisodeCount, 50), train: false), () => !IsBusyHeadless);
+        TrainBatchCommand = new RelayCommand(async () => await RunHeadlessAsync(IsTemporalMode ? TemporalTrainRounds : HeadlessEpisodeCount, train: true), () => !IsBusyHeadless);
+        EvaluateBatchCommand = new RelayCommand(async () => await RunHeadlessAsync(IsTemporalMode ? 200 : Math.Min(HeadlessEpisodeCount, 50), train: false), () => !IsBusyHeadless);
         CancelHeadlessCommand = new RelayCommand(() => _headlessCts?.Cancel(), () => IsBusyHeadless);
         ClearBufferCommand = new RelayCommand(() =>
         {
@@ -736,6 +739,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _controller.ResetBestCheckpoint();
         if (_currentGame is PongEnvironment p) p.ResetMatchScores();
         if (_currentGame is InfiltratorEnvironment inf) inf.ResetStats();
+        if (_currentGame is NeuroMeteorEnvironment met) met.ResetStats();
         _currentGame.Reset();
         RefreshKpis(0, 0);
         StatusText = "METRICS RESET (WEIGHTS PRESERVED)";
@@ -885,8 +889,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         {
             if (_currentGame is PulseEnvironment pe)
             {
-                int rounds = Math.Max(episodes, TemporalTrainRounds);
-                await Task.Run(() => pe.TrainBatchAndEval(rounds, train), _headlessCts.Token);
+                await Task.Run(() => pe.TrainBatchAndEval(episodes, train), _headlessCts.Token);
                 _evaluation.RecordEpisode(new EpisodeMetric(
                     _evaluation.TotalEpisodes + 1, pe.LastEvalK3 * 100.0, pe.LastEvalK3,
                     pe.LastEvalK3, pe.LastLoss, pe.LastLatencyMs, pe.LastHiddenEvents, pe.LastEvalK3 >= 0.70));
@@ -894,8 +897,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             }
             else if (_currentGame is SonarEnvironment se)
             {
-                int rounds = Math.Max(episodes, TemporalTrainRounds);
-                await Task.Run(() => se.TrainBatchAndEval(rounds, train), _headlessCts.Token);
+                await Task.Run(() => se.TrainBatchAndEval(episodes, train), _headlessCts.Token);
                 _evaluation.RecordEpisode(new EpisodeMetric(
                     _evaluation.TotalEpisodes + 1, se.LastEvalK3 * 100.0, se.LastEvalK3,
                     se.LastEvalK3, se.LastLoss, se.LastLatencyMs, se.LastHiddenEvents, se.LastEvalK3 >= 0.60));
@@ -903,8 +905,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             }
             else if (_currentGame is NeuroGateEnvironment ge)
             {
-                int rounds = Math.Max(episodes, TemporalTrainRounds);
-                await Task.Run(() => ge.TrainBatchAndEval(rounds, train, TemporalLearningRate), _headlessCts.Token);
+                await Task.Run(() => ge.TrainBatchAndEval(episodes, train, TemporalLearningRate), _headlessCts.Token);
                 _evaluation.RecordEpisode(new EpisodeMetric(
                     _evaluation.TotalEpisodes + 1, ge.LastEvalK3 * 100.0, ge.LastEvalK3,
                     ge.LastEvalK3, ge.LastLoss, ge.LastLatencyMs, ge.LastHiddenEvents, ge.LastEvalK3 >= 0.70));
@@ -912,8 +913,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             }
             else if (_currentGame is NeuroMeteorEnvironment me)
             {
-                int rounds = Math.Max(episodes, TemporalTrainRounds);
-                await Task.Run(() => me.TrainBatchAndEval(rounds, train, TemporalLearningRate), _headlessCts.Token);
+                await Task.Run(() => me.TrainBatchAndEval(episodes, train, TemporalLearningRate), _headlessCts.Token);
                 _evaluation.RecordEpisode(new EpisodeMetric(
                     _evaluation.TotalEpisodes + 1, me.LastEvalK3 * 100.0, me.LastEvalK3,
                     me.LastEvalK3, me.LastLoss, me.LastLatencyMs, me.LastHiddenEvents, me.LastEvalK3 >= 0.70));
