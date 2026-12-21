@@ -257,10 +257,25 @@ public sealed class Engine103KnnAdapter : IDisposable
             else if (_temporalNetwork != null)
             {
                 float sum = 0f;
+                int trained = 0;
                 float lr = MathF.Max(learningRate, 0.003f);
                 for (int i = 0; i < inputs.Length; i++)
-                    sum += _temporalNetwork.TrainEventsCrossEntropy(EncodeStateAsEvents(inputs[i]), ArgMax(targets[i]), lr, resetState: true);
-                loss = sum / inputs.Length;
+                {
+                    var tgt = targets[i];
+                    float maxV = float.NegativeInfinity, minV = float.PositiveInfinity;
+                    int bestIdx = 0;
+                    for (int c = 0; c < tgt.Length; c++)
+                    {
+                        float tv = tgt[c];
+                        if (tv > maxV) { maxV = tv; bestIdx = c; }
+                        if (tv < minV) minV = tv;
+                    }
+                    // Skip flat/ambiguous Q-value targets so cross-entropy doesn't collapse to a single default action
+                    if (maxV - minV < 0.05f) continue;
+                    sum += _temporalNetwork.TrainEventsCrossEntropy(EncodeStateAsEvents(inputs[i]), bestIdx, lr, resetState: true);
+                    trained++;
+                }
+                loss = trained > 0 ? sum / trained : 0f;
             }
             else
             {

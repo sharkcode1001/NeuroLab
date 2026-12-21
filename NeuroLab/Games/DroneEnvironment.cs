@@ -110,13 +110,17 @@ public sealed class DroneEnvironment : IGameEnvironment
     {
         var (next, second) = GetUpcomingGates();
         float y = Math.Clamp(DroneY, 0f, 1f);
-        float vy = 0.5f + Math.Clamp(VelY * 8.0f, -0.5f, 0.5f);
+        // Full dynamic range for VelY in [-0.025, +0.025] -> [0, 1] (previously *8 only used [0.24, 0.76])
+        float vy = 0.5f + Math.Clamp(VelY * 20.0f, -0.5f, 0.5f);
         float dist = next != null ? Math.Clamp((next.X - DroneX) / 0.70f, 0f, 1f) : 1f;
-        float gapDy = next != null ? 0.5f + Math.Clamp((next.GapCenterY - DroneY) * 1.5f, -0.5f, 0.5f) : 0.5f;
-        float nextGapDy = second != null ? 0.5f + Math.Clamp((second.GapCenterY - DroneY) * 1.5f, -0.5f, 0.5f) : gapDy;
-        float inGap = next != null ? 1f - Math.Clamp(MathF.Abs(next.GapCenterY - DroneY) / next.GapHalfHeight, 0f, 1f) : 1f;
+        float gapDy = next != null ? 0.5f + Math.Clamp((next.GapCenterY - DroneY) * 2.0f, -0.5f, 0.5f) : 0.5f;
+        float nextGapDy = second != null ? 0.5f + Math.Clamp((second.GapCenterY - DroneY) * 2.0f, -0.5f, 0.5f) : gapDy;
+        // Clearance margin inside the upcoming gate gap: 1.0 = centered, 0.5 = at lip, 0.0 = outside
+        float gapClearance = next != null
+            ? Math.Clamp(1.0f - MathF.Abs(next.GapCenterY - DroneY) / (next.GapHalfHeight * 2.0f), 0f, 1f)
+            : 1f;
 
-        return new[] { y, vy, dist, gapDy, nextGapDy, inGap };
+        return new[] { y, vy, dist, gapDy, nextGapDy, gapClearance };
     }
 
     public StepOutcome Step(int action)

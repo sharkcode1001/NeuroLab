@@ -93,4 +93,40 @@ public sealed class Alpha10PackageIntegrationTests
         int predDown = adapter.Predict(downState).SelectedAction;
         Assert.NotEqual(predUp, predDown);
     }
+
+    [Fact]
+    public void NeuroDrone_HeadlessTraining_UsesMultipleActions()
+    {
+        var env = new DroneEnvironment();
+        using var adapter = new Engine103KnnAdapter();
+        adapter.Initialize(env.InputDim, new[] { 24 }, env.OutputDim, seed: 11, packageKind: env.PackageKind);
+
+        var xs = new List<float[]>();
+        var ys = new List<float[]>();
+        for (int ep = 0; ep < 20; ep++)
+        {
+            env.Reset(100 + ep);
+            for (int step = 0; step < 80 && !env.IsEpisodeOver; step++)
+            {
+                var st = env.GetState();
+                var oracle = env.GetOracleTarget();
+                if (oracle != null) { xs.Add(st); ys.Add(oracle); }
+                int act = oracle != null ? (oracle[0] > 0.5f ? 0 : oracle[2] > 0.5f ? 2 : 1) : 1;
+                env.Step(act);
+            }
+        }
+        for (int e = 0; e < 8; e++)
+            adapter.TrainBatch(xs.ToArray(), ys.ToArray(), learningRate: 0.008f);
+
+        // Evaluate greedily: must NOT be stuck on a single constant action
+        var seenActions = new HashSet<int>();
+        env.Reset(999);
+        for (int step = 0; step < 120 && !env.IsEpisodeOver; step++)
+        {
+            int act = adapter.Predict(env.GetState()).SelectedAction;
+            seenActions.Add(act);
+            env.Step(act);
+        }
+        Assert.True(seenActions.Count >= 2, $"Expected >=2 distinct actions, got only {seenActions.Count}");
+    }
 }
