@@ -248,20 +248,16 @@ public sealed class Engine103KnnAdapter : IDisposable
             float loss;
             if (_eventNetwork != null)
             {
-                _eventNetwork.BeginMiniBatch();
                 float sum = 0f;
+                float lr = MathF.Max(learningRate, 0.005f);
                 for (int i = 0; i < inputs.Length; i++)
-                {
-                    int targetClass = ArgMax(targets[i]);
-                    sum += _eventNetwork.AccumulateEventsCrossEntropy(EncodeStateAsEvents(inputs[i]), targetClass, resetState: true);
-                }
-                _eventNetwork.ApplyMiniBatchAdam(MathF.Max(learningRate, 0.004f));
+                    sum += _eventNetwork.TrainEvents(EncodeStateAsEvents(inputs[i]), targets[i], lr, resetState: true);
                 loss = sum / inputs.Length;
             }
             else if (_temporalNetwork != null)
             {
                 float sum = 0f;
-                float lr = MathF.Max(learningRate, 0.004f);
+                float lr = MathF.Max(learningRate, 0.003f);
                 for (int i = 0; i < inputs.Length; i++)
                     sum += _temporalNetwork.TrainEventsCrossEntropy(EncodeStateAsEvents(inputs[i]), ArgMax(targets[i]), lr, resetState: true);
                 loss = sum / inputs.Length;
@@ -475,19 +471,15 @@ public sealed class Engine103KnnAdapter : IDisposable
 
     private static GradedEvent[] EncodeStateAsEvents(float[] state)
     {
-        int count = 0;
-        for (int i = 0; i < state.Length; i++)
-            if (state[i] != 0f) count++;
-        if (count == 0) return Array.Empty<GradedEvent>();
-        var evs = new GradedEvent[count];
-        int idx = 0;
+        // Center [0, 1] game sensors around 0.5 -> [-1, +1] bipolar graded events (removes DC bias!)
+        var list = new List<GradedEvent>(state.Length);
         for (int i = 0; i < state.Length; i++)
         {
-            float v = state[i];
-            if (v == 0f) continue;
-            evs[idx++] = new GradedEvent(i, i * 0.005f, MathF.Abs(v) * 1.5f, (sbyte)(v >= 0f ? 1 : -1));
+            float centered = (state[i] - 0.5f) * 2.0f;
+            if (MathF.Abs(centered) < 0.01f) continue;
+            list.Add(new GradedEvent(i, i * 0.005f, MathF.Abs(centered), (sbyte)(centered >= 0f ? 1 : -1)));
         }
-        return evs;
+        return list.Count == 0 ? Array.Empty<GradedEvent>() : list.ToArray();
     }
 
     private static int ArgMax(float[] values)

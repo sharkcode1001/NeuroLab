@@ -74,4 +74,23 @@ public sealed class Alpha10PackageIntegrationTests
 
         Assert.True(adapter.TrainingSteps >= 0);
     }
+
+    [Fact]
+    public void TemporalK3_LearnsOppositeActionsFromCenteredSensors()
+    {
+        using var adapter = new Engine103KnnAdapter();
+        adapter.Initialize(6, new[] { 16 }, 3, seed: 11, packageKind: NeuromorphicPackageKind.Temporal);
+
+        var upState = new[] { 0.8f, 0.8f, 0.5f, 0.1f, 0.1f, 0.2f };
+        var downState = new[] { 0.2f, 0.2f, 0.5f, 0.9f, 0.9f, 0.2f };
+        var upTarget = new[] { 1f, 0f, 0f };
+        var downTarget = new[] { 0f, 0f, 1f };
+
+        for (int ep = 0; ep < 30; ep++)
+            adapter.TrainBatch(new[] { upState, downState }, new[] { upTarget, downTarget }, learningRate: 0.01f);
+
+        int predUp = adapter.Predict(upState).SelectedAction;
+        int predDown = adapter.Predict(downState).SelectedAction;
+        Assert.NotEqual(predUp, predDown);
+    }
 }
