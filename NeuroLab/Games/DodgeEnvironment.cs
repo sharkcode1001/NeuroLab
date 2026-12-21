@@ -27,7 +27,8 @@ public sealed class DodgeEnvironment : IGameEnvironment
 
     public string Id => "dodge";
     public string DisplayName => "NeuroDodge";
-    public string Description => "Real-time projectile evasion: weave through incoming plasma bolts while collecting glowing energy orbs.";
+    public string Description => "[103KNN.Neuromorphic.Core — Event-Driven CE+Adam mini-batch] Real-time projectile evasion: weave through incoming plasma bolts while collecting glowing energy orbs.";
+    public NeuromorphicPackageKind PackageKind => NeuromorphicPackageKind.EventCore;
     public int InputDim => 8;
     public int OutputDim => 5;
 

@@ -34,4 +34,11 @@ Controles en Test oficial: shuffle de timestamps **`7,36%`** (`−54,79 pp`), si
 |---|---|
 | ![NeuroPong Untrained](docs/media/pong-untrained.gif) | ![NeuroPong Trained](docs/media/pong-trained.gif) |
 
+## Paquetes activos por juego (`1.0.1-alpha.10`)
+
+- **`NeuroDodge`** → `103KNN.Neuromorphic.Core` (**`NeuromorphicEventNetwork` + `mini-batch` nativo CE+Adam**)
+- **`NeuroDrone`** → **`103KNN.Temporal`** (**`TemporalMultiTauNetwork`**, `K=3` compartimentos multi-$\tau$)
+- **`NeuroSnake`**, **`NeuroRacer`** → `103KNN.Neuromorphic.Tasks`
+- **Resto de juegos** (`NeuroPong`, `NeuroMaze`, `NeuroCatch`, `NeuroEcosystem`, `NeuroLander`, `NeuroRoyale`, `NeuroInfiltrator`) → `103KNN.Neuromorphic.Core` (`NeuromorphicFeedforwardNetwork`)
+
 Para el listado completo de los 11 entornos, checkpoints, estructura del proyecto y comandos de build/test, consulta [README.md](README.md) (inglés).

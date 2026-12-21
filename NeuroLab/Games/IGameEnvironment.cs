@@ -8,7 +8,9 @@ public enum NeuromorphicPackageKind
     Tasks,
     Recurrent,
     Convolutional,
-    Reservoir
+    Reservoir,
+    EventCore,
+    Temporal
 }
 
 public sealed record StepOutcome(

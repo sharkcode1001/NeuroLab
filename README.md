@@ -75,8 +75,8 @@ Controls on Official Test: timestamp shuffle **`7.36%`** (`−54.79 pp`), silenc
 | 4 | **NeuroRacer** | 6 | 4 | `Tasks` | Autonomous racing with ray sensors, turbos, oil slicks, rivals, and `Circuit` / `Technical` / `Oval` / `Random` tracks |
 | 5 | **NeuroCatch** | 6 | 3 | `Core` | Sky-catch arcade: collect falling energy orbs and bonus stars while dodging plasma bombs |
 | 6 | **NeuroEcosystem** | 8 | 4 | `Core` | Evolutionary ecosystem: foraging, predators, energy management, and reproduction |
-| 7 | **NeuroDodge** | 8 | 5 | `Core` | Real-time projectile evasion: weave through incoming plasma bolts while collecting energy orbs |
-| 8 | **NeuroDrone** | 6 | 3 | `Core` | Autonomous cyber-drone flight: thrust and hover control through scrolling laser gates |
+| 7 | **NeuroDodge** | 8 | 5 | `Core (Event + Mini-Batch)` | Real-time projectile evasion using `NeuromorphicEventNetwork` + native `BeginMiniBatch` CE+Adam (`1.0.1-alpha.10`) |
+| 8 | **NeuroDrone** | 6 | 3 | `103KNN.Temporal (K=3)` | Autonomous cyber-drone flight using opt-in `TemporalMultiTauNetwork` (`K=3` log-spaced compartments, `1.0.1-alpha.10`) |
 | 9 | **NeuroLander** | 6 | 4 | `Core` | Autonomous 2D lunar rocket landing: pad alignment, descent braking, and soft touchdown |
 | 10 | **NeuroRoyale (30)** | 9 | 5 | `Core` | 30 independent `103KNN` robot brains (or 1 vs 29 rivals) competing in a shrinking storm zone with loot & threat sensing |
 | 11 | **NeuroInfiltrator** | 9 | 5 | `Core` | Stealth infiltration past configurable guards and security cameras using pillars as cover |

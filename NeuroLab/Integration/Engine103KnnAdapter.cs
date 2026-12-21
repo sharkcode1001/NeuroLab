@@ -4,6 +4,7 @@ using System.Diagnostics;
 using _103KNN.Neuromorphic.Core;
 using _103KNN.Neuromorphic.Tasks;
 using _103KNN.Neuromorphic.Training;
+using _103KNN.Temporal;
 using NeuroLab.Games;
 
 namespace NeuroLab.Integration;
@@ -31,6 +32,8 @@ public sealed class Engine103KnnAdapter : IDisposable
 {
     private readonly object _sync = new();
     private NeuromorphicFeedforwardNetwork? _network;
+    private NeuromorphicEventNetwork? _eventNetwork;
+    private TemporalMultiTauNetwork? _temporalNetwork;
     private int[] _topology = Array.Empty<int>();
     private float[]? _lastInput;
     private float[]? _lastOutput;
@@ -50,7 +53,7 @@ public sealed class Engine103KnnAdapter : IDisposable
     public double LastPredictMs => _lastPredictMs;
     public double LastTrainMs => _lastTrainMs;
     public NeuromorphicInferenceMetrics LastMetrics => _lastMetrics;
-    public bool IsInitialized => _network != null;
+    public bool IsInitialized => _network != null || _eventNetwork != null || _temporalNetwork != null;
     public int TrainingSteps => _trainingSteps;
     public NeuromorphicPackageKind ActivePackageKind { get; private set; } = NeuromorphicPackageKind.Core;
     public string ActiveNuGetPackageName => ActivePackageKind switch
@@ -59,7 +62,9 @@ public sealed class Engine103KnnAdapter : IDisposable
         NeuromorphicPackageKind.Recurrent => "103KNN.Neuromorphic.Recurrent",
         NeuromorphicPackageKind.Convolutional => "103KNN.Neuromorphic.Convolutional",
         NeuromorphicPackageKind.Reservoir => "103KNN.Neuromorphic.Reservoir",
-        _ => "103KNN.Neuromorphic.Core"
+        NeuromorphicPackageKind.EventCore => "103KNN.Neuromorphic.Core (Event + Mini-Batch)",
+        NeuromorphicPackageKind.Temporal => "103KNN.Temporal (K=3 Multi-Tau)",
+        _ => "103KNN.Neuromorphic.Core (Feedforward)"
     };
 
     public double ConsumeEngineTimeMs()
@@ -114,11 +119,36 @@ public sealed class Engine103KnnAdapter : IDisposable
         lock (_sync)
         {
             _network?.Dispose();
+            _network = null;
+            _eventNetwork?.Dispose();
+            _eventNetwork = null;
+            _temporalNetwork = null;
+
             if (packageKind == NeuromorphicPackageKind.Tasks)
             {
                 int[]? hiddenSizes = layers.Count > 2 ? layers.GetRange(1, layers.Count - 2).ToArray() : null;
                 _network = NeuromorphicTasks.CreateTabularClassifier(inputDim, outputDim, hiddenSizes);
                 ActivePackageKind = NeuromorphicPackageKind.Tasks;
+            }
+            else if (packageKind == NeuromorphicPackageKind.EventCore)
+            {
+                _eventNetwork = new NeuromorphicEventNetwork(maps, cfg, refractoryPeriod: 0.005f, seed: seed)
+                {
+                    MaxHiddenEventsPerStep = Math.Max(32, layers.Count > 2 ? layers[1] : 32)
+                };
+                ActivePackageKind = NeuromorphicPackageKind.EventCore;
+            }
+            else if (packageKind == NeuromorphicPackageKind.Temporal)
+            {
+                int hid = layers.Count > 2 ? layers[1] : 32;
+                _temporalNetwork = new TemporalMultiTauNetwork(
+                    inputDim, hid, outputDim,
+                    TemporalMultiTauNetwork.DefaultLambdasK3,
+                    baseThreshold: cfg.BaseThreshold,
+                    thresholdAdaptationRate: cfg.ThresholdAdaptationRate,
+                    refractoryPeriod: 0.005f,
+                    seed: seed);
+                ActivePackageKind = NeuromorphicPackageKind.Temporal;
             }
             else
             {
@@ -146,11 +176,33 @@ public sealed class Engine103KnnAdapter : IDisposable
 
         lock (_sync)
         {
-            if (_network == null)
+            if (!IsInitialized)
                 throw new InvalidOperationException("103KNN adapter is not initialized.");
 
             var sw = Stopwatch.StartNew();
-            float[] outputs = _network.Predict(state, out var metrics);
+            float[] outputs;
+            NeuromorphicInferenceMetrics metrics;
+
+            if (_eventNetwork != null)
+            {
+                var evs = EncodeStateAsEvents(state);
+                outputs = new float[OutputDim];
+                _eventNetwork.ResetState();
+                _eventNetwork.PredictEvents(evs, outputs, out var em);
+                metrics = new NeuromorphicInferenceMetrics(em.HiddenEventsEmitted, em.EventsProcessed + em.HiddenEventsEmitted, em.SynapticOps);
+            }
+            else if (_temporalNetwork != null)
+            {
+                var evs = EncodeStateAsEvents(state);
+                outputs = new float[OutputDim];
+                _temporalNetwork.ResetState();
+                _temporalNetwork.PredictEvents(evs, outputs, out var em);
+                metrics = new NeuromorphicInferenceMetrics(em.HiddenEventsEmitted, em.EventsProcessed + em.HiddenEventsEmitted, em.SynapticOps);
+            }
+            else
+            {
+                outputs = _network!.Predict(state, out metrics);
+            }
             sw.Stop();
             Interlocked.Add(ref _accumulatedEngineTicks, sw.ElapsedTicks);
             _lastPredictMs = sw.Elapsed.TotalMilliseconds;
@@ -178,13 +230,37 @@ public sealed class Engine103KnnAdapter : IDisposable
     {
         lock (_sync)
         {
-            if (_network == null)
+            if (!IsInitialized)
                 throw new InvalidOperationException("103KNN adapter is not initialized.");
 
             if (inputs.Length == 0) return 0f;
             _trainingSteps++;
             var sw = Stopwatch.StartNew();
-            float loss = _network.TrainStep(inputs, targets, learningRate, stdpRate);
+            float loss;
+            if (_eventNetwork != null)
+            {
+                _eventNetwork.BeginMiniBatch();
+                float sum = 0f;
+                for (int i = 0; i < inputs.Length; i++)
+                {
+                    int targetClass = ArgMax(targets[i]);
+                    sum += _eventNetwork.AccumulateEventsCrossEntropy(EncodeStateAsEvents(inputs[i]), targetClass, resetState: true);
+                }
+                _eventNetwork.ApplyMiniBatchAdam(MathF.Max(learningRate * 0.5f, 0.0005f));
+                loss = sum / inputs.Length;
+            }
+            else if (_temporalNetwork != null)
+            {
+                float sum = 0f;
+                float lr = MathF.Max(learningRate * 0.5f, 0.0005f);
+                for (int i = 0; i < inputs.Length; i++)
+                    sum += _temporalNetwork.TrainEventsCrossEntropy(EncodeStateAsEvents(inputs[i]), ArgMax(targets[i]), lr, resetState: true);
+                loss = sum / inputs.Length;
+            }
+            else
+            {
+                loss = _network!.TrainStep(inputs, targets, learningRate, stdpRate);
+            }
             sw.Stop();
             Interlocked.Add(ref _accumulatedEngineTicks, sw.ElapsedTicks);
             _lastTrainMs = sw.Elapsed.TotalMilliseconds;
@@ -199,11 +275,13 @@ public sealed class Engine103KnnAdapter : IDisposable
             if (_network == null)
             {
                 return new NetworkVisualSnapshot(
-                    Array.Empty<int>(),
+                    (int[])_topology.Clone(),
                     Array.Empty<float[]>(),
-                    null,
-                    null,
-                    0, 0, 0);
+                    _lastInput != null ? (float[])_lastInput.Clone() : null,
+                    _lastOutput != null ? (float[])_lastOutput.Clone() : null,
+                    _lastMetrics.LifFiredCount,
+                    _lastMetrics.PropagatedEventCount,
+                    _lastMetrics.SynapticOpsCount);
             }
 
             var layerWeights = new float[_network.Layers.Count][];
@@ -253,6 +331,55 @@ public sealed class Engine103KnnAdapter : IDisposable
             if (_network == null)
                 throw new InvalidOperationException("No initialized network.");
             return _network.Freeze();
+        }
+    }
+
+    public byte[] CaptureCheckpointBytes()
+    {
+        string tempPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"neurolab_best_{Guid.NewGuid():N}.103k");
+        try
+        {
+            lock (_sync)
+            {
+                if (_network == null)
+                    throw new InvalidOperationException("No initialized network.");
+                NeuromorphicModelPersistence.SaveBinaryCheckpoint(_network, tempPath);
+            }
+            return System.IO.File.ReadAllBytes(tempPath);
+        }
+        finally
+        {
+            if (System.IO.File.Exists(tempPath))
+                System.IO.File.Delete(tempPath);
+        }
+    }
+
+    public void RestoreCheckpointBytes(byte[] checkpointBytes)
+    {
+        ArgumentNullException.ThrowIfNull(checkpointBytes);
+        string tempPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"neurolab_restore_{Guid.NewGuid():N}.103k");
+        try
+        {
+            System.IO.File.WriteAllBytes(tempPath, checkpointBytes);
+            var loaded = NeuromorphicModelPersistence.LoadBinary(tempPath);
+            lock (_sync)
+            {
+                if (_network != null &&
+                    (loaded.Layers.Count == 0 ||
+                     loaded.Layers[0].InputDim != InputDim ||
+                     loaded.Layers[^1].OutputDim != OutputDim))
+                {
+                    loaded.Dispose();
+                    return;
+                }
+                _network?.Dispose();
+                _network = loaded;
+            }
+        }
+        finally
+        {
+            if (System.IO.File.Exists(tempPath))
+                System.IO.File.Delete(tempPath);
         }
     }
 
@@ -311,12 +438,40 @@ public sealed class Engine103KnnAdapter : IDisposable
         }
     }
 
+    private static GradedEvent[] EncodeStateAsEvents(float[] state)
+    {
+        int count = 0;
+        for (int i = 0; i < state.Length; i++)
+            if (state[i] != 0f) count++;
+        if (count == 0) return Array.Empty<GradedEvent>();
+        var evs = new GradedEvent[count];
+        int idx = 0;
+        for (int i = 0; i < state.Length; i++)
+        {
+            float v = state[i];
+            if (v == 0f) continue;
+            evs[idx++] = new GradedEvent(i, i * 0.02f, MathF.Abs(v), (sbyte)(v >= 0f ? 1 : -1));
+        }
+        return evs;
+    }
+
+    private static int ArgMax(float[] values)
+    {
+        int best = 0;
+        for (int i = 1; i < values.Length; i++)
+            if (values[i] > values[best]) best = i;
+        return best;
+    }
+
     public void Dispose()
     {
         lock (_sync)
         {
             _network?.Dispose();
             _network = null;
+            _eventNetwork?.Dispose();
+            _eventNetwork = null;
+            _temporalNetwork = null;
         }
     }
 }

@@ -27,7 +27,8 @@ public sealed class DroneEnvironment : IGameEnvironment
 
     public string Id => "drone";
     public string DisplayName => "NeuroDrone";
-    public string Description => "Autonomous cyber-drone flight: regulate thrust and hover to weave through scrolling laser gates.";
+    public string Description => "[103KNN.Temporal — K=3 multi-tau compartments] Autonomous cyber-drone flight: regulate thrust and hover to weave through scrolling laser gates.";
+    public NeuromorphicPackageKind PackageKind => NeuromorphicPackageKind.Temporal;
     public int InputDim => 6;
     public int OutputDim => 3;
 
