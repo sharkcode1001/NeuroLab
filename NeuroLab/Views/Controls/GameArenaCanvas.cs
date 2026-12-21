@@ -2286,142 +2286,177 @@ public sealed class GameArenaCanvas : FrameworkElement
 
     private void RenderTemporalLander(DrawingContext dc, TemporalLanderEnvironment env, double w, double h)
     {
+        double size = Math.Min(w, h) - 20;
+        double offX = (w - size) / 2;
+        double offY = (h - size) / 2;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        double pulse = 0.5 + 0.5 * Math.Sin(Environment.TickCount64 * 0.008);
         var res = env.LastResult;
 
-        // Starry sky
-        var starBrush = new SolidColorBrush(Color.FromArgb(165, 226, 232, 240));
-        for (int s = 0; s < 30; s++)
+        var skyRect = new Rect(offX, offY, size, size);
+        var skyBrush = new LinearGradientBrush(Color.FromRgb(7, 11, 22), Color.FromRgb(17, 25, 44), 90);
+        dc.DrawRoundedRectangle(skyBrush, BorderPen, skyRect, 12, 12);
+        dc.PushClip(new RectangleGeometry(skyRect, 12, 12));
+
+        // Deterministic starfield (matches classic NeuroLander)
+        for (int i = 0; i < 42; i++)
         {
-            double sx = ((s * 149.7) % Math.Max(w, 1));
-            double sy = 56 + ((s * 71.3) % Math.Max(h - 140, 40));
-            double sr = (s % 4 == 0) ? 1.8 : 1.0;
-            dc.DrawEllipse(starBrush, null, new Point(sx, sy), sr, sr);
+            double sx = offX + ((i * 197 + 41) % 997) / 997.0 * size;
+            double sy = offY + ((i * 313 + 73) % 701) / 701.0 * (size * 0.72);
+            byte alpha = (byte)(90 + (i * 37) % 140);
+            double r = (i % 5 == 0) ? 1.6 : 1.0;
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(alpha, 226, 232, 240)), null, new Point(sx, sy), r, r);
         }
 
-        // Top HUD
-        dc.DrawRoundedRectangle(RoyaleHudBg, BorderPen, new Rect(12, 10, w - 24, 36), 8, 8);
-        string accTxt = env.LastEvalK3 > 0 ? $"{env.LastEvalK3 * 100:F1}%" : $"{env.Core.RollingAccuracyK3 * 100:F1}%";
-        string k1Txt = env.LastEvalK1 > 0 ? $"{env.LastEvalK1 * 100:F1}%" : $"{env.Core.RollingAccuracyK1 * 100:F1}%";
-        string shufTxt = env.LastEvalShuffle > 0 ? $"{env.LastEvalShuffle * 100:F1}%" : "—";
-        string hud = $"🛬 NeuroLander [T]  |  K=3 ACC: {accTxt}  |  K=1: {k1Txt}  |  SHUFFLE: {shufTxt}  |  LANDED: {env.TotalWins}/{env.TotalRounds}  |  SILENCE: {env.Core.LastSilenceSynOps} SynOps";
-        dc.DrawText(new FormattedText(hud, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11.2, CyanGlow, dpi), new Point(22, 20));
+        // Procedural lunar terrain polygon (matches classic NeuroLander)
+        var terrainGeo = new StreamGeometry();
+        using (var ctx = terrainGeo.Open())
+        {
+            int count = env.TerrainHeights.Length;
+            ctx.BeginFigure(new Point(offX, offY + size), true, true);
+            for (int i = 0; i < count; i++)
+            {
+                double tx = offX + ((double)i / (count - 1)) * size;
+                double ty = offY + env.TerrainHeights[i] * size;
+                ctx.LineTo(new Point(tx, ty), true, false);
+            }
+            ctx.LineTo(new Point(offX + size, offY + size), true, false);
+        }
+        terrainGeo.Freeze();
+        dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(30, 41, 59)), new Pen(new SolidColorBrush(Color.FromRgb(71, 85, 105)), 1.5), terrainGeo);
 
-        // 3 Telemetry Pulse Beacons (ALT / DRIFT / VEL)
+        // Illuminated Landing Pad with beacon lights
+        double padLeft = offX + (env.PadX - TemporalLanderEnvironment.PadHalfWidth) * size;
+        double padRight = offX + (env.PadX + TemporalLanderEnvironment.PadHalfWidth) * size;
+        double padY = offY + TemporalLanderEnvironment.PadY * size;
+        double padW = padRight - padLeft;
+
+        Color padRgb = env.Crashed ? Color.FromRgb(248, 113, 113) : Color.FromRgb(52, 211, 153);
+        dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)(35 + pulse * 35), padRgb.R, padRgb.G, padRgb.B)), null, new Rect(padLeft, padY - 14, padW, 14));
+        dc.DrawRoundedRectangle(new SolidColorBrush(padRgb), new Pen(Brushes.White, 1.0), new Rect(padLeft, padY - 4, padW, 5), 2, 2);
+        dc.DrawEllipse(AmberBrush, null, new Point(padLeft + 2, padY - 6), 3.5, 3.5);
+        dc.DrawEllipse(AmberBrush, null, new Point(padRight - 2, padY - 6), 3.5, 3.5);
+
+        // Trajectory trail
+        for (int i = 1; i < env.Trail.Count; i++)
+        {
+            double alpha = (double)i / env.Trail.Count;
+            var p1 = new Point(offX + env.Trail[i - 1].X * size, offY + env.Trail[i - 1].Y * size);
+            var p2 = new Point(offX + env.Trail[i].X * size, offY + env.Trail[i].Y * size);
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb((byte)(alpha * 150), 34, 211, 238)), 2.0), p1, p2);
+        }
+
+        double lx = offX + env.RocketX * size;
+        double ly = offY + env.RocketY * size;
+        double shipR = Math.Max(11, size * 0.024);
+
+        // 5 lower-180° raycast sensors (exact same style as classic NeuroLander!)
+        if (!env.Landed && !env.Crashed)
+        {
+            for (int r = 0; r < env.LastRayHits.Length; r++)
+            {
+                var (hx, hy, prox, hitPad) = env.LastRayHits[r];
+                if (hx == 0f && hy == 0f) continue;
+                var rayColor = hitPad
+                    ? Color.FromArgb(200, 34, 211, 238)
+                    : (prox > 0.55f
+                        ? Color.FromArgb(180, 248, 113, 113)
+                        : (prox > 0.15f ? Color.FromArgb(150, 251, 191, 36) : Color.FromArgb(75, 52, 211, 153)));
+                var rayPen = new Pen(new SolidColorBrush(rayColor), (hitPad || prox > 0.15f) ? 1.5 : 1.0)
+                {
+                    DashStyle = DashStyles.Dash
+                };
+                var hitPt = new Point(offX + hx * size, offY + hy * size);
+                dc.DrawLine(rayPen, new Point(lx, ly), hitPt);
+                if (prox > 0f)
+                    dc.DrawEllipse(new SolidColorBrush(rayColor), null, hitPt, hitPad ? 3.0 : 2.5, hitPad ? 3.0 : 2.5);
+            }
+        }
+
+        // Rocket capsule with tilt, flame, RCS, and landing legs
+        dc.PushTransform(new RotateTransform(env.RocketTiltDeg, lx, ly));
+        if (env.MainFlame > 0.05f && !env.Landed && !env.Crashed)
+        {
+            double flameLen = shipR * (1.2 + env.MainFlame * 0.7 + pulse * 0.45);
+            var flameGeo = new StreamGeometry();
+            using (var fctx = flameGeo.Open())
+            {
+                fctx.BeginFigure(new Point(lx - shipR * 0.36, ly + shipR * 0.72), true, true);
+                fctx.LineTo(new Point(lx, ly + shipR * 0.72 + flameLen), true, false);
+                fctx.LineTo(new Point(lx + shipR * 0.36, ly + shipR * 0.72), true, false);
+            }
+            flameGeo.Freeze();
+            dc.DrawGeometry(AmberBrush, new Pen(new SolidColorBrush(Color.FromRgb(249, 115, 22)), 1.2), flameGeo);
+        }
+        if (env.SideThrusterDir > 0.1f && !env.Landed && !env.Crashed)
+            dc.DrawEllipse(CyanGlow, null, new Point(lx + shipR * 0.95, ly - shipR * 0.25), 5.0, 2.5);
+        if (env.SideThrusterDir < -0.1f && !env.Landed && !env.Crashed)
+            dc.DrawEllipse(CyanGlow, null, new Point(lx - shipR * 0.95, ly - shipR * 0.25), 5.0, 2.5);
+
+        var legPen = new Pen(new SolidColorBrush(Color.FromRgb(148, 163, 184)), 2.0);
+        dc.DrawLine(legPen, new Point(lx - shipR * 0.55, ly + shipR * 0.45), new Point(lx - shipR * 0.95, ly + shipR * 1.0));
+        dc.DrawLine(legPen, new Point(lx + shipR * 0.55, ly + shipR * 0.45), new Point(lx + shipR * 0.95, ly + shipR * 1.0));
+
+        Brush bodyBrush = env.Crashed ? CoralBrush : (env.Landed ? EmeraldBrush : CyanGlow);
+        dc.DrawRoundedRectangle(bodyBrush, new Pen(Brushes.White, 1.5),
+            new Rect(lx - shipR * 0.58, ly - shipR * 0.72, shipR * 1.16, shipR * 1.32), 4, 4);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(15, 23, 42)), new Pen(Brushes.White, 1.0),
+            new Point(lx, ly - shipR * 0.22), shipR * 0.30, shipR * 0.26);
+        dc.Pop();
+
+        if (env.Crashed)
+        {
+            DrawRadialGlow(dc, new Point(lx, ly), shipR * 3.0, Color.FromRgb(239, 68, 68), 0.75);
+            DrawRadialGlow(dc, new Point(lx, ly), shipR * 1.6, Color.FromRgb(251, 191, 36), 0.85);
+        }
+        else if (env.Landed)
+        {
+            DrawRadialGlow(dc, new Point(lx, padY - 2), shipR * 2.6, Color.FromRgb(52, 211, 153), 0.55);
+        }
+
+        // Top Telemetry HUD (matches classic NeuroLander + Temporal KPIs)
+        var hudBg = new SolidColorBrush(Color.FromArgb(215, 10, 16, 28));
+        dc.DrawRoundedRectangle(hudBg, BorderPen, new Rect(offX + 10, offY + 8, size - 20, 46), 7, 7);
+        string accTxt = env.LastEvalK3 > 0 ? $"{env.LastEvalK3 * 100:F1}%" : $"{env.Core.RollingAccuracyK3 * 100:F1}%";
+        string shufTxt = env.LastEvalShuffle > 0 ? $"{env.LastEvalShuffle * 100:F1}%" : "—";
+        string telemetry = $"🛬 LANDED: {env.TotalWins}/{env.TotalRounds}   |   Vy: {env.Vy:+0.00;-0.00}  Vx: {env.Vx:+0.00;-0.00}   |   K=3: {accTxt}  SHUF: {shufTxt}   |   {env.LastOutcomeSummary}";
+        var ftHud = new FormattedText(telemetry, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.6, env.Crashed ? CoralBrush : EmeraldBrush, dpi);
+        dc.DrawText(ftHud, new Point(offX + (size - ftHud.Width) / 2, offY + 13));
+
+        double fuelW = Math.Min(160, size * 0.25);
+        double fuelX = offX + (size - fuelW) / 2;
+        dc.DrawRoundedRectangle(WallBrush, null, new Rect(fuelX, offY + 34, fuelW, 7), 3, 3);
+        dc.DrawRoundedRectangle(env.Fuel > 0.25f ? CyanGlow : CoralBrush, null, new Rect(fuelX, offY + 34, fuelW * Math.Clamp(env.Fuel, 0, 1), 7), 3, 3);
+        var ftFuel = new FormattedText($"FUEL {env.Fuel * 100:F0}%", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 8.5, Brushes.White, dpi);
+        dc.DrawText(ftFuel, new Point(fuelX - ftFuel.Width - 8, offY + 32));
+
+        // 3 small telemetry pulse beacons (ALT / DRIFT / VEL) directly below HUD
         float tNow = Math.Clamp(env.WaveFrame / (float)TemporalLanderEnvironment.DecisionFrame, 0f, 1f) * env.Core.DurationSeconds;
         string[] bNames = { "ALT", "DRIFT", "VEL" };
         Color[] bCols = { Color.FromRgb(52, 211, 153), Color.FromRgb(251, 191, 36), Color.FromRgb(244, 114, 182) };
-        double bx0 = w * 0.5 - 140;
+        double bx0 = offX + size * 0.5 - 102;
         for (int b = 0; b < 3; b++)
         {
             bool lit = false;
             if (res != null && !res.IsSilence)
-            {
                 foreach (var ev in res.Events)
                     if (ev.Source == b + 1 && MathF.Abs(tNow - ev.Timestamp) < 0.085f)
                         lit = true;
-            }
-            double bx = bx0 + b * 114;
-            double by = 72;
-            if (lit) DrawRadialGlow(dc, new Point(bx, by), 28, bCols[b], 0.72);
+            double bx = bx0 + b * 88;
+            double by = offY + 70;
+            if (lit) DrawRadialGlow(dc, new Point(bx, by), 20, bCols[b], 0.7);
             dc.DrawEllipse(lit ? new SolidColorBrush(bCols[b]) : new SolidColorBrush(Color.FromRgb(30, 41, 59)),
-                new Pen(new SolidColorBrush(bCols[b]), 2.0), new Point(bx, by), lit ? 13 : 10, lit ? 13 : 10);
-            dc.DrawText(new FormattedText(bNames[b], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, lit ? Brushes.White : RoyaleHistTextBrush, dpi),
-                new Point(bx + 18, by - 7));
+                new Pen(new SolidColorBrush(bCols[b]), 1.6), new Point(bx, by), lit ? 9 : 7, lit ? 9 : 7);
+            dc.DrawText(new FormattedText(bNames[b], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.0, lit ? Brushes.White : RoyaleHistTextBrush, dpi),
+                new Point(bx + 12, by - 6));
         }
-
-        // Lunar surface
-        double groundY = h - 72;
-        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(30, 41, 59)), null, new Rect(0, groundY, w, h - groundY));
-        dc.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(71, 85, 105)), 2.0), new Point(0, groundY), new Point(w, groundY));
-
-        // Craters
-        var craterBrush = new SolidColorBrush(Color.FromRgb(15, 23, 42));
-        dc.DrawEllipse(craterBrush, null, new Point(w * 0.16, groundY + 18), 28, 7);
-        dc.DrawEllipse(craterBrush, null, new Point(w * 0.82, groundY + 22), 36, 9);
-
-        // Glowing center landing pad
-        double padX = env.TargetPadX * w;
-        double padW = 112;
-        Color padCol = env.IsImpactFlash
-            ? (env.LastWaveWon ? Color.FromRgb(52, 211, 153) : Color.FromRgb(248, 113, 113))
-            : Color.FromRgb(34, 211, 238);
-        DrawRadialGlow(dc, new Point(padX, groundY), 46, padCol, env.IsImpactFlash ? 0.55 : 0.25);
-        dc.DrawRoundedRectangle(new SolidColorBrush(padCol), RoyaleLootPen, new Rect(padX - padW / 2, groundY - 5, padW, 10), 4, 4);
-        dc.DrawText(new FormattedText("LANDING PAD", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.5, new SolidColorBrush(padCol), dpi),
-            new Point(padX - 34, groundY + 10));
-
-        // Rocket position
-        double rx = env.RocketX * w;
-        double ry = 92 + env.RocketY * (groundY - 108);
 
         if (env.IsSilenceWave)
         {
-            var silTxt = new FormattedText("🔇 FREE-FALL SILENCE — 0 SynOps (CPU sleeping)", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 15.5, new SolidColorBrush(Color.FromRgb(167, 139, 250)), dpi);
-            dc.DrawText(silTxt, new Point((w - silTxt.Width) / 2, h * 0.42));
+            var silTxt = new FormattedText("🔇 QUIET FREE-FALL — 0 SynOps", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 14, new SolidColorBrush(Color.FromRgb(167, 139, 250)), dpi);
+            dc.DrawText(silTxt, new Point(offX + (size - silTxt.Width) / 2, offY + size * 0.44));
         }
 
-        // Rocket drawn with tilt transform
-        dc.PushTransform(new RotateTransform(env.RocketTiltDeg, rx, ry));
-        // Main thruster flame
-        if (env.MainFlame > 0.05f)
-        {
-            double flH = 16 + env.MainFlame * 26 + (env.WaveFrame % 3) * 5;
-            var flame = new StreamGeometry();
-            using (var ctx = flame.Open())
-            {
-                ctx.BeginFigure(new Point(rx - 8, ry + 18), true, true);
-                ctx.LineTo(new Point(rx, ry + 18 + flH), true, false);
-                ctx.LineTo(new Point(rx + 8, ry + 18), true, false);
-            }
-            dc.DrawGeometry(AmberBrush, null, flame);
-        }
-        // Side thrusters
-        if (Math.Abs(env.SideThrusterDir) > 0.1f)
-        {
-            double dir = env.SideThrusterDir; // +1 = right jet
-            dc.DrawLine(new Pen(CyanGlow, 3.0), new Point(rx + dir * 12, ry + 2), new Point(rx + dir * 28, ry + 2));
-        }
-        // Landing legs
-        var legPen = new Pen(RoyaleHistTextBrush, 2.0);
-        dc.DrawLine(legPen, new Point(rx - 10, ry + 14), new Point(rx - 18, ry + 24));
-        dc.DrawLine(legPen, new Point(rx + 10, ry + 14), new Point(rx + 18, ry + 24));
-        // Body & nose cone
-        Color hullCol = env.IsImpactFlash
-            ? (env.LastWaveWon ? Color.FromRgb(52, 211, 153) : Color.FromRgb(248, 113, 113))
-            : Color.FromRgb(226, 232, 240);
-        dc.DrawRoundedRectangle(new SolidColorBrush(hullCol), RoyaleLootPen, new Rect(rx - 11, ry - 12, 22, 30), 5, 5);
-        var nose = new StreamGeometry();
-        using (var ctx = nose.Open())
-        {
-            ctx.BeginFigure(new Point(rx, ry - 27), true, true);
-            ctx.LineTo(new Point(rx - 11, ry - 11), true, false);
-            ctx.LineTo(new Point(rx + 11, ry - 11), true, false);
-        }
-        dc.DrawGeometry(CyanGlow, RoyaleLootPen, nose);
-        dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(14, 116, 144)), RoyaleLootPen, new Point(rx, ry - 1), 4.5, 4.5);
         dc.Pop();
-
-        // Explosion burst on crash
-        if (env.IsImpactFlash && !env.LastWaveWon)
-        {
-            DrawRadialGlow(dc, new Point(rx, ry + 6), 52, Color.FromRgb(239, 68, 68), 0.78);
-            DrawRadialGlow(dc, new Point(rx, ry + 6), 28, Color.FromRgb(251, 191, 36), 0.85);
-        }
-        else if (env.IsImpactFlash && env.LastWaveWon)
-        {
-            DrawRadialGlow(dc, new Point(rx, groundY - 4), 48, Color.FromRgb(52, 211, 153), 0.65);
-        }
-
-        // Bottom clear feedback strip
-        string status = res == null || res.IsSilence
-            ? "Quiet descent — 0 SynOps while no telemetry pulses arrive."
-            : env.IsImpactFlash
-                ? (env.LastWaveWon
-                    ? $"✓ LANDED SAFELY!  Maneuver: {env.ActionLabels[res.GameClass]}"
-                    : $"✗ CRASH!  K=3 chose {env.ActionLabels[res.PredictedK3]}, needed {env.ActionLabels[res.GameClass]}")
-                : $"Incoming telemetry (ALT / DRIFT / VEL) — K=3 predicting: {env.ActionLabels[res.PredictedK3]}";
-        dc.DrawText(new FormattedText(status, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 12.2,
-            env.IsImpactFlash ? (env.LastWaveWon ? EmeraldBrush : CoralBrush) : RoyaleHistTextBrush, dpi), new Point(22, h - 29));
     }
 }
