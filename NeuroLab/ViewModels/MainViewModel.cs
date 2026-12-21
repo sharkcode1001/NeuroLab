@@ -887,37 +887,53 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         try
         {
-            if (_currentGame is PulseEnvironment pe)
+            if (_currentGame is PulseEnvironment or SonarEnvironment or NeuroGateEnvironment or NeuroMeteorEnvironment)
             {
-                await Task.Run(() => pe.TrainBatchAndEval(episodes, train), _headlessCts.Token);
-                _evaluation.RecordEpisode(new EpisodeMetric(
-                    _evaluation.TotalEpisodes + 1, pe.LastEvalK3 * 100.0, pe.LastEvalK3,
-                    pe.LastEvalK3, pe.LastLoss, pe.LastLatencyMs, pe.LastHiddenEvents, pe.LastEvalK3 >= 0.70));
-                StatusText = $"K=3: {pe.LastEvalK3 * 100:F1}% | K=1: {pe.LastEvalK1 * 100:F1}% | SHUF: {pe.LastEvalShuffle * 100:F1}%";
-            }
-            else if (_currentGame is SonarEnvironment se)
-            {
-                await Task.Run(() => se.TrainBatchAndEval(episodes, train), _headlessCts.Token);
-                _evaluation.RecordEpisode(new EpisodeMetric(
-                    _evaluation.TotalEpisodes + 1, se.LastEvalK3 * 100.0, se.LastEvalK3,
-                    se.LastEvalK3, se.LastLoss, se.LastLatencyMs, se.LastHiddenEvents, se.LastEvalK3 >= 0.60));
-                StatusText = $"K=3: {se.LastEvalK3 * 100:F1}% | K=1: {se.LastEvalK1 * 100:F1}% | SHUF: {se.LastEvalShuffle * 100:F1}%";
-            }
-            else if (_currentGame is NeuroGateEnvironment ge)
-            {
-                await Task.Run(() => ge.TrainBatchAndEval(episodes, train, TemporalLearningRate), _headlessCts.Token);
-                _evaluation.RecordEpisode(new EpisodeMetric(
-                    _evaluation.TotalEpisodes + 1, ge.LastEvalK3 * 100.0, ge.LastEvalK3,
-                    ge.LastEvalK3, ge.LastLoss, ge.LastLatencyMs, ge.LastHiddenEvents, ge.LastEvalK3 >= 0.70));
-                StatusText = $"K=3: {ge.LastEvalK3 * 100:F1}% | K=1: {ge.LastEvalK1 * 100:F1}% | SHUF: {ge.LastEvalShuffle * 100:F1}%";
-            }
-            else if (_currentGame is NeuroMeteorEnvironment me)
-            {
-                await Task.Run(() => me.TrainBatchAndEval(episodes, train, TemporalLearningRate), _headlessCts.Token);
-                _evaluation.RecordEpisode(new EpisodeMetric(
-                    _evaluation.TotalEpisodes + 1, me.LastEvalK3 * 100.0, me.LastEvalK3,
-                    me.LastEvalK3, me.LastLoss, me.LastLatencyMs, me.LastHiddenEvents, me.LastEvalK3 >= 0.70));
-                StatusText = $"K=3: {me.LastEvalK3 * 100:F1}% | K=1: {me.LastEvalK1 * 100:F1}% | SHUF: {me.LastEvalShuffle * 100:F1}%";
+                int chunks = train ? Math.Clamp(episodes / 100, 1, 10) : 1;
+                int perChunk = Math.Max(1, episodes / chunks);
+                for (int c = 1; c <= chunks; c++)
+                {
+                    _headlessCts.Token.ThrowIfCancellationRequested();
+                    int r = (c == chunks) ? (episodes - perChunk * (chunks - 1)) : perChunk;
+                    double k3 = 0, k1 = 0, sh = 0;
+                    float loss = 0;
+                    double latMs = 0;
+                    long spikes = 0;
+                    int trained = 0;
+
+                    await Task.Run(() =>
+                    {
+                        switch (_currentGame)
+                        {
+                            case PulseEnvironment pe:
+                                pe.TrainBatchAndEval(r, train);
+                                k3 = pe.LastEvalK3; k1 = pe.LastEvalK1; sh = pe.LastEvalShuffle;
+                                loss = pe.LastLoss; latMs = pe.LastLatencyMs; spikes = pe.LastHiddenEvents; trained = pe.Core.RoundsTrained;
+                                break;
+                            case SonarEnvironment se:
+                                se.TrainBatchAndEval(r, train);
+                                k3 = se.LastEvalK3; k1 = se.LastEvalK1; sh = se.LastEvalShuffle;
+                                loss = se.LastLoss; latMs = se.LastLatencyMs; spikes = se.LastHiddenEvents; trained = se.Core.RoundsTrained;
+                                break;
+                            case NeuroGateEnvironment ge:
+                                ge.TrainBatchAndEval(r, train, TemporalLearningRate);
+                                k3 = ge.LastEvalK3; k1 = ge.LastEvalK1; sh = ge.LastEvalShuffle;
+                                loss = ge.LastLoss; latMs = ge.LastLatencyMs; spikes = ge.LastHiddenEvents; trained = ge.Core.RoundsTrained;
+                                break;
+                            case NeuroMeteorEnvironment me:
+                                me.TrainBatchAndEval(r, train, TemporalLearningRate);
+                                k3 = me.LastEvalK3; k1 = me.LastEvalK1; sh = me.LastEvalShuffle;
+                                loss = me.LastLoss; latMs = me.LastLatencyMs; spikes = me.LastHiddenEvents; trained = me.Core.RoundsTrained;
+                                break;
+                        }
+                    }, _headlessCts.Token);
+
+                    _evaluation.RecordEpisode(new EpisodeMetric(
+                        _evaluation.TotalEpisodes + 1, k3 * 100.0, k3, k3, loss, latMs, spikes, k3 >= 0.60));
+                    StatusText = train ? $"TRAINED {trained:N0}: {k3 * 100:F1}%" : $"EVAL: {k3 * 100:F1}%";
+                    RefreshKpis(latMs, spikes);
+                    VisualsUpdated?.Invoke();
+                }
             }
             else
             {
@@ -965,6 +981,10 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             LanderEnvironment ld => $"Landings: {ld.LandingsCount}/{ld.AttemptsCount}  |  Score: {ld.CurrentScore:F0}  |  Fuel: {ld.Fuel * 100:F0}%  |  {ld.LastOutcomeSummary}",
             BattleRoyaleEnvironment br => $"Match #{br.MatchNumber}  |  Alive: {br.AliveCount}/{br.ActiveBotCount}  |  Winner: {br.LastWinner}",
             InfiltratorEnvironment inf => $"Mission #{inf.MissionNumber}  |  Win: {inf.MissionsCleared}/{inf.TotalCompletedMissions} ({(inf.TotalCompletedMissions > 0 ? (inf.MissionsCleared * 100.0 / inf.TotalCompletedMissions) : 0):F1}%)  |  {inf.LastDefeatReason}",
+            PulseEnvironment pe => $"Trained: {pe.Core.RoundsTrained:N0}  |  K=3: {(pe.LastEvalK3 > 0 ? pe.LastEvalK3 : pe.Core.RollingAccuracyK3) * 100:F1}%  |  K=1: {(pe.LastEvalK1 > 0 ? pe.LastEvalK1 : pe.Core.RollingAccuracyK1) * 100:F1}%  |  Shuffle: {(pe.LastEvalShuffle > 0 ? $"{pe.LastEvalShuffle * 100:F1}%" : "—")}  |  Silence: {pe.Core.LastSilenceSynOps} SynOps",
+            SonarEnvironment se => $"Trained: {se.Core.RoundsTrained:N0}  |  K=3: {(se.LastEvalK3 > 0 ? se.LastEvalK3 : se.Core.RollingAccuracyK3) * 100:F1}%  |  K=1: {(se.LastEvalK1 > 0 ? se.LastEvalK1 : se.Core.RollingAccuracyK1) * 100:F1}%  |  Shuffle: {(se.LastEvalShuffle > 0 ? $"{se.LastEvalShuffle * 100:F1}%" : "—")}  |  Silence: {se.Core.LastSilenceSynOps} SynOps",
+            NeuroGateEnvironment ge => $"Trained: {ge.Core.RoundsTrained:N0}  |  K=3: {(ge.LastEvalK3 > 0 ? ge.LastEvalK3 : ge.Core.RollingAccuracyK3) * 100:F1}%  |  K=1: {(ge.LastEvalK1 > 0 ? ge.LastEvalK1 : ge.Core.RollingAccuracyK1) * 100:F1}%  |  Shuffle: {(ge.LastEvalShuffle > 0 ? $"{ge.LastEvalShuffle * 100:F1}%" : "—")}  |  Silence: {ge.Core.LastSilenceSynOps} SynOps",
+            NeuroMeteorEnvironment me => $"Trained: {me.Core.RoundsTrained:N0}  |  K=3: {(me.LastEvalK3 > 0 ? me.LastEvalK3 : me.Core.RollingAccuracyK3) * 100:F1}%  |  K=1: {(me.LastEvalK1 > 0 ? me.LastEvalK1 : me.Core.RollingAccuracyK1) * 100:F1}%  |  Shuffle: {(me.LastEvalShuffle > 0 ? $"{me.LastEvalShuffle * 100:F1}%" : "—")}  |  Silence: {me.Core.LastSilenceSynOps} SynOps",
             _ => ""
         };
 
