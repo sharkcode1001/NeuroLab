@@ -51,12 +51,6 @@
                             Style="{StaticResource NeuroButton}"
                             Padding="10,5" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"
                             ToolTip="Open the 700-channel SHD Spoken Digit Cascade showcase (103KNN H=188 vs 3-tau Rival MLP)"/>
-                    <Button x:Name="TemporalLabButton"
-                            Click="TemporalLabButton_Click"
-                            Content="⏱ Temporal Lab"
-                            Style="{StaticResource NeuroButton}"
-                            Padding="10,5" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"
-                            ToolTip="Open NeuroPulse and NeuroSonar — 2 native event-driven games built for 103KNN.Temporal (K=3)"/>
                 </StackPanel>
 
                 <!-- KPI CARDS -->
@@ -135,7 +129,7 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Text="EXPERIMENTS (11)" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="4,0,0,6"/>
+                    <TextBlock Grid.Row="0" Text="EXPERIMENTS (13)" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="4,0,0,6"/>
 
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8">
                         <StackPanel>
@@ -169,8 +163,15 @@
                             <Button Command="{Binding SelectGameCommand}" CommandParameter="royale" Tag="{Binding IsRoyaleSelected}" Style="{StaticResource ExperimentButton}">
                                 <TextBlock Text="🤖 NeuroRoyale (30)" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Command="{Binding SelectGameCommand}" CommandParameter="infiltrator" Tag="{Binding IsInfiltratorSelected}" Style="{StaticResource ExperimentButton}" Margin="0,0,0,2">
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="infiltrator" Tag="{Binding IsInfiltratorSelected}" Style="{StaticResource ExperimentButton}">
                                 <TextBlock Text="🕵️ NeuroInfiltrator" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Button>
+                            <Separator Background="{StaticResource BorderSubtle}" Margin="4,4"/>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="pulse" Tag="{Binding IsPulseSelected}" Style="{StaticResource ExperimentButton}" ToolTip="103KNN.Temporal K=3 (native event sequence lock)">
+                                <TextBlock Text="⚡ NeuroPulse [T]" FontSize="12.5" FontWeight="SemiBold" Foreground="#34D399"/>
+                            </Button>
+                            <Button Command="{Binding SelectGameCommand}" CommandParameter="sonar" Tag="{Binding IsSonarSelected}" Style="{StaticResource ExperimentButton}" Margin="0,0,0,2" ToolTip="103KNN.Temporal K=3 (native echo radar with real silence)">
+                                <TextBlock Text="📡 NeuroSonar [T]" FontSize="12.5" FontWeight="SemiBold" Foreground="#34D399"/>
                             </Button>
                         </StackPanel>
                     </ScrollViewer>

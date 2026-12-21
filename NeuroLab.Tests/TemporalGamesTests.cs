@@ -1,3 +1,4 @@
+using NeuroLab.Games;
 using NeuroLab.TemporalGames;
 using Xunit;
 
@@ -34,20 +35,19 @@ public sealed class TemporalGamesTests
     }
 
     [Fact]
-    public void SilenceFrames_ReportZeroSynOps_InBothGames()
+    public void PulseAndSonarEnvironments_CompleteWaves_AndReportZeroSilenceSynOps()
     {
-        var pulse = new NeuroPulseGame(seed: 11);
-        var sonar = new NeuroSonarGame(seed: 29);
+        var pulse = new PulseEnvironment();
+        var sonar = new SonarEnvironment();
 
-        var pr = pulse.StepRound(train: false, shuffleTimes: false, simulateSilence: true);
-        var sr = sonar.StepRound(train: false, shuffleTimes: false, simulateSilence: true);
+        for (int i = 0; i < PulseEnvironment.TotalFramesPerWave; i++)
+            pulse.AdvanceFrame(trainLive: false);
+        Assert.True(pulse.IsEpisodeOver);
+        Assert.Equal(0, pulse.Core.LastSilenceSynOps);
 
-        Assert.True(pr.IsSilence);
-        Assert.Equal(0, pr.SynOpsK3);
-        Assert.Equal(0, pulse.LastSilenceSynOps);
-
-        Assert.True(sr.IsSilence);
-        Assert.Equal(0, sr.SynOpsK3);
-        Assert.Equal(0, sonar.LastSilenceSynOps);
+        for (int i = 0; i < SonarEnvironment.TotalFramesPerWave; i++)
+            sonar.AdvanceFrame(trainLive: false);
+        Assert.True(sonar.IsEpisodeOver);
+        Assert.Equal(0, sonar.Core.LastSilenceSynOps);
     }
 }

@@ -130,41 +130,53 @@ public sealed class GameArenaCanvas : FrameworkElement
 
         dc.DrawRoundedRectangle(ArenaBg, BorderPen, new Rect(0, 0, w, h), 10, 10);
 
-        switch (_env)
+        if (_env == null) return;
+
+        // Synchronize with background headless training steps/resets so no game collection is mutated mid-render
+        lock (_env)
         {
-            case PongEnvironment pong:
-                RenderPong(dc, pong, w, h);
-                break;
-            case SnakeEnvironment snake:
-                RenderSnake(dc, snake, w, h);
-                break;
-            case MazeEnvironment maze:
-                RenderMaze(dc, maze, w, h);
-                break;
-            case RacerEnvironment racer:
-                RenderRacer(dc, racer, w, h);
-                break;
-            case CatchEnvironment catchEnv:
-                RenderCatch(dc, catchEnv, w, h);
-                break;
-            case EcosystemEnvironment eco:
-                RenderEcosystem(dc, eco, w, h);
-                break;
-            case DodgeEnvironment dodge:
-                RenderDodge(dc, dodge, w, h);
-                break;
-            case DroneEnvironment drone:
-                RenderDrone(dc, drone, w, h);
-                break;
-            case LanderEnvironment lander:
-                RenderLander(dc, lander, w, h);
-                break;
-            case BattleRoyaleEnvironment royale:
-                RenderBattleRoyale(dc, royale, w, h);
-                break;
-            case InfiltratorEnvironment infiltrator:
-                RenderInfiltrator(dc, infiltrator, w, h);
-                break;
+            switch (_env)
+            {
+                case PongEnvironment pong:
+                    RenderPong(dc, pong, w, h);
+                    break;
+                case SnakeEnvironment snake:
+                    RenderSnake(dc, snake, w, h);
+                    break;
+                case MazeEnvironment maze:
+                    RenderMaze(dc, maze, w, h);
+                    break;
+                case RacerEnvironment racer:
+                    RenderRacer(dc, racer, w, h);
+                    break;
+                case CatchEnvironment catchEnv:
+                    RenderCatch(dc, catchEnv, w, h);
+                    break;
+                case EcosystemEnvironment eco:
+                    RenderEcosystem(dc, eco, w, h);
+                    break;
+                case DodgeEnvironment dodge:
+                    RenderDodge(dc, dodge, w, h);
+                    break;
+                case DroneEnvironment drone:
+                    RenderDrone(dc, drone, w, h);
+                    break;
+                case LanderEnvironment lander:
+                    RenderLander(dc, lander, w, h);
+                    break;
+                case BattleRoyaleEnvironment royale:
+                    RenderBattleRoyale(dc, royale, w, h);
+                    break;
+                case InfiltratorEnvironment infiltrator:
+                    RenderInfiltrator(dc, infiltrator, w, h);
+                    break;
+                case PulseEnvironment pulse:
+                    RenderPulse(dc, pulse, w, h);
+                    break;
+                case SonarEnvironment sonar:
+                    RenderSonar(dc, sonar, w, h);
+                    break;
+            }
         }
     }
 
@@ -1250,7 +1262,7 @@ public sealed class GameArenaCanvas : FrameworkElement
         double ly = offY + lander.Y * size;
         double shipR = Math.Max(11, size * 0.024);
 
-        // 5 downward raycast sensors (120° fan below lander: cyan=pad, amber/red=ground)
+        // 5 lower-180° raycast sensors every 45° (cyan=pad on 3 downward rays, amber/red/green=ground/obstacles)
         if (!lander.Landed && !lander.Crashed)
         {
             for (int r = 0; r < lander.LastRayHits.Length; r++)
@@ -1588,17 +1600,22 @@ public sealed class GameArenaCanvas : FrameworkElement
             dc.DrawLine(GridPen, new Point(offX, offY + p), new Point(offX + size, offY + p));
         }
 
-        // 2. Sweeping Red Vision Cones (raycasted against pillars so they never pass through obstacles)
-        foreach (var c in inf.Cameras)
-            DrawVisionCone(dc, inf.Pillars, offX, offY, size, c.X, c.Y, c.CurrentAngle, 0.46, c.Range);
+        // Snapshot collections once per frame so background training resets cannot race with UI enumeration
+        var pillars = inf.Pillars;
+        var cameras = inf.Cameras;
+        var guards = inf.Guards;
 
-        foreach (var g in inf.Guards)
-            DrawVisionCone(dc, inf.Pillars, offX, offY, size, g.X, g.Y, g.Angle, 0.46, g.Range);
+        // 2. Sweeping Red Vision Cones (raycasted against pillars so they never pass through obstacles)
+        foreach (var c in cameras)
+            DrawVisionCone(dc, pillars, offX, offY, size, c.X, c.Y, c.CurrentAngle, 0.46, c.Range);
+
+        foreach (var g in guards)
+            DrawVisionCone(dc, pillars, offX, offY, size, g.X, g.Y, g.Angle, 0.46, g.Range);
 
         // 3. 2.5D Metallic Cover Pillars
         var shadowBrush = new SolidColorBrush(Color.FromArgb(145, 0, 0, 0));
         var pillarBrush = new LinearGradientBrush(Color.FromRgb(56, 70, 96), Color.FromRgb(26, 34, 50), 45);
-        foreach (var p in inf.Pillars)
+        foreach (var p in pillars)
         {
             var r = new Rect(offX + p.X * size, offY + p.Y * size, p.W * size, p.H * size);
             dc.DrawRoundedRectangle(shadowBrush, null, new Rect(r.X + 6, r.Y + 8, r.Width, r.Height), 4, 4);
@@ -1614,7 +1631,7 @@ public sealed class GameArenaCanvas : FrameworkElement
         dc.DrawText(goalFt, new Point(gx - goalFt.Width / 2, gy + 13));
 
         // 5. Security Cameras & Patrol Guards
-        foreach (var c in inf.Cameras)
+        foreach (var c in cameras)
         {
             double cx = offX + c.X * size;
             double cy = offY + c.Y * size;
@@ -1629,7 +1646,7 @@ public sealed class GameArenaCanvas : FrameworkElement
             DashStyle = new DashStyle(new double[] { 3, 3 }, 0)
         };
 
-        foreach (var g in inf.Guards)
+        foreach (var g in guards)
         {
             double x = offX + g.X * size;
             double y = offY + g.Y * size;
@@ -1747,5 +1764,219 @@ public sealed class GameArenaCanvas : FrameworkElement
             Color.FromArgb(95, 239, 68, 68),
             Color.FromArgb(15, 239, 68, 68));
         dc.DrawGeometry(coneBrush, new Pen(new SolidColorBrush(Color.FromArgb(120, 248, 113, 113)), 1.0), geo);
+    }
+
+    private void RenderPulse(DrawingContext dc, PulseEnvironment env, double w, double h)
+    {
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var res = env.LastResult;
+
+        double hudH = 38;
+        dc.DrawRoundedRectangle(RoyaleHudBg, BorderPen, new Rect(12, 10, w - 24, hudH), 8, 8);
+        string accTxt = env.LastEvalK3 > 0 ? $"{env.LastEvalK3 * 100:F1}%" : $"{env.Core.RollingAccuracyK3 * 100:F1}%";
+        string k1Txt = env.LastEvalK1 > 0 ? $"{env.LastEvalK1 * 100:F1}%" : $"{env.Core.RollingAccuracyK1 * 100:F1}%";
+        string shufTxt = env.LastEvalShuffle > 0 ? $"{env.LastEvalShuffle * 100:F1}%" : "—";
+        string hudText = $"103KNN.Temporal K=3  |  ACC: {accTxt}  |  K=1: {k1Txt}  |  SHUFFLE: {shufTxt}  |  SCORE: {env.TotalWins}/{env.TotalRounds}  |  SILENCE: {env.Core.LastSilenceSynOps} SynOps";
+        dc.DrawText(new FormattedText(hudText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11.5, CyanGlow, dpi), new Point(24, 21));
+
+        if (res == null || res.IsSilence)
+        {
+            var silTxt = new FormattedText("🔇 SILENCE — 0 SynOps (Lazy state sleeping)", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 20, new SolidColorBrush(Color.FromRgb(167, 139, 250)), dpi);
+            dc.DrawText(silTxt, new Point((w - silTxt.Width) / 2, h / 2 - 14));
+            var sub = new FormattedText($"Last silence pass: {env.Core.LastSilenceLatencyUs:F2} µs", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 12.5, RoyaleHistTextBrush, dpi);
+            dc.DrawText(sub, new Point((w - sub.Width) / 2, h / 2 + 18));
+            return;
+        }
+
+        double leftX = 86;
+        double rightX = Math.Max(leftX + 180, w - 265);
+        double laneTop = 98;
+        double laneH = Math.Max(60, (h - 155) / 3.0);
+        Color[] laneCols = { Color.FromRgb(52, 211, 153), Color.FromRgb(251, 191, 36), Color.FromRgb(244, 114, 182) };
+        string[] laneNames = { "PULSE A", "PULSE B", "PULSE C" };
+
+        // Draw emitter lanes (channels 1, 2, 3)
+        for (int i = 0; i < 3; i++)
+        {
+            double y = laneTop + i * laneH + laneH / 2;
+            var col = laneCols[i];
+            var colBrush = new SolidColorBrush(col);
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(65, col.R, col.G, col.B)), 2.0) { DashStyle = DashStyles.Dash }, new Point(leftX, y), new Point(rightX, y));
+            dc.DrawEllipse(colBrush, RoyaleLootPen, new Point(leftX, y), 14, 14);
+            var lbl = new FormattedText(laneNames[i], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.5, colBrush, dpi);
+            dc.DrawText(lbl, new Point(18, y - 7));
+        }
+
+        // Time progress vertical scanner bar
+        float prog = env.WaveProgress;
+        double scanX = leftX + prog * (rightX - leftX);
+        dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(95, 56, 189, 248)), 1.5), new Point(scanX, laneTop), new Point(scanX, laneTop + laneH * 3));
+
+        // Traveling pulses mapped by exact arrival timestamp
+        float dur = env.Core.DurationSeconds;
+        foreach (var ev in res.Events)
+        {
+            if (ev.Source is < 1 or > 3) continue;
+            int idx = ev.Source - 1;
+            double y = laneTop + idx * laneH + laneH / 2;
+            float arrivalFrac = Math.Clamp(ev.Timestamp / dur, 0f, 1f);
+            double orbX = leftX + (1f - arrivalFrac + prog) * (rightX - leftX);
+            if (orbX > rightX + 8) orbX = rightX;
+            if (orbX < leftX) continue;
+
+            var col = laneCols[idx];
+            DrawRadialGlow(dc, new Point(orbX, y), 24, col, 0.50);
+            dc.DrawEllipse(new SolidColorBrush(col), RoyaleLootPen, new Point(orbX, y), 11, 11);
+            var tTxt = new FormattedText($"{ev.Timestamp * 1000:F0}ms", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.5, Brushes.White, dpi);
+            dc.DrawText(tTxt, new Point(orbX - tTxt.Width / 2, y - 26));
+        }
+
+        // Draw the 4 Shield Gates on the right
+        double gateX = rightX + 26;
+        double gateW = w - gateX - 20;
+        double gateTop = 88;
+        double gateH = Math.Max(46, (h - 132) / 4.0);
+        for (int g = 0; g < 4; g++)
+        {
+            double gy = gateTop + g * gateH + 4;
+            double gh = gateH - 10;
+            bool isTarget = res.GameClass == g;
+            bool isPred = res.PredictedK3 == g;
+            float prob = res.ProbsK3[g];
+
+            Color borderCol = env.IsImpactFlash
+                ? (isTarget && isPred ? Color.FromRgb(52, 211, 153) : isTarget ? Color.FromRgb(56, 189, 248) : isPred ? Color.FromRgb(248, 113, 113) : Color.FromRgb(51, 65, 85))
+                : (isPred ? Color.FromRgb(251, 191, 36) : Color.FromRgb(51, 65, 85));
+
+            var fill = new SolidColorBrush(Color.FromArgb((byte)(35 + prob * 115), borderCol.R, borderCol.G, borderCol.B));
+            dc.DrawRoundedRectangle(fill, new Pen(new SolidColorBrush(borderCol), isPred || (env.IsImpactFlash && isTarget) ? 2.8 : 1.2), new Rect(gateX, gy, gateW, gh), 7, 7);
+
+            string tag = $"{(isTarget && env.IsImpactFlash ? "★ " : "")}{env.ActionLabels[g]}";
+            dc.DrawText(new FormattedText(tag, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11, Brushes.White, dpi), new Point(gateX + 10, gy + 8));
+
+            string pStr = $"K=3: {prob * 100:F0}%  {(isPred ? "◀ SHIELD" : "")}";
+            dc.DrawText(new FormattedText(pStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, isPred ? AmberBrush : RoyaleHistTextBrush, dpi), new Point(gateX + 10, gy + 26));
+        }
+
+        // Bottom clear explanation banner
+        string status = env.IsImpactFlash
+            ? (env.LastWaveWon
+                ? $"✓ SHIELD BLOCKED! True = {env.ActionLabels[res.GameClass]}  |  K=3 predicted {env.ActionLabels[res.PredictedK3]}"
+                : $"✗ MISSED! True = {env.ActionLabels[res.GameClass]}  |  K=3 predicted {env.ActionLabels[res.PredictedK3]}")
+            : $"Incoming pulses (same 3 orbs, same 500 ms window) — watch ORDER & EARLY/LATE timing...";
+        var sBrush = env.IsImpactFlash ? (env.LastWaveWon ? EmeraldBrush : CoralBrush) : RoyaleHistTextBrush;
+        dc.DrawText(new FormattedText(status, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 12.5, sBrush, dpi), new Point(22, h - 30));
+    }
+
+    private void RenderSonar(DrawingContext dc, SonarEnvironment env, double w, double h)
+    {
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var res = env.LastResult;
+
+        double hudH = 38;
+        dc.DrawRoundedRectangle(RoyaleHudBg, BorderPen, new Rect(12, 10, w - 24, hudH), 8, 8);
+        string accTxt = env.LastEvalK3 > 0 ? $"{env.LastEvalK3 * 100:F1}%" : $"{env.Core.RollingAccuracyK3 * 100:F1}%";
+        string k1Txt = env.LastEvalK1 > 0 ? $"{env.LastEvalK1 * 100:F1}%" : $"{env.Core.RollingAccuracyK1 * 100:F1}%";
+        string shufTxt = env.LastEvalShuffle > 0 ? $"{env.LastEvalShuffle * 100:F1}%" : "—";
+        string hudText = $"103KNN.Temporal K=3  |  ACC: {accTxt}  |  K=1: {k1Txt}  |  SHUFFLE: {shufTxt}  |  SCORE: {env.TotalWins}/{env.TotalRounds}  |  SILENCE: {env.Core.LastSilenceSynOps} SynOps";
+        dc.DrawText(new FormattedText(hudText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11.5, CyanGlow, dpi), new Point(24, 21));
+
+        double cx = w * 0.42;
+        double cy = h * 0.53;
+        double maxR = Math.Max(60, Math.Min(w * 0.36, h * 0.38));
+
+        // Radar concentric rings & crosshairs
+        for (int rIdx = 1; rIdx <= 3; rIdx++)
+        {
+            double rr = maxR * rIdx / 3.0;
+            dc.DrawEllipse(null, RoyaleRadarRingPen, new Point(cx, cy), rr, rr);
+        }
+        dc.DrawLine(RoyaleRadarRingPen, new Point(cx - maxR, cy), new Point(cx + maxR, cy));
+        dc.DrawLine(RoyaleRadarRingPen, new Point(cx, cy - maxR), new Point(cx, cy + maxR));
+
+        // Sweeping radar beam
+        double sweepRad = env.RadarAngleDeg * Math.PI / 180.0;
+        dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(180, 52, 211, 153)), 2.2),
+            new Point(cx, cy), new Point(cx + Math.Cos(sweepRad) * maxR, cy + Math.Sin(sweepRad) * maxR));
+
+        // Center submarine icon
+        DrawRadialGlow(dc, new Point(cx, cy), 22, Color.FromRgb(34, 211, 238), 0.35);
+        dc.DrawEllipse(CyanGlow, RoyaleLootPen, new Point(cx, cy), 10, 10);
+        dc.DrawText(new FormattedText("SUB", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9, Brushes.White, dpi), new Point(cx - 11, cy + 13));
+
+        // 4 hydrophone buoys: N (1), E (2), S (3), W (4)
+        var buoys = new (int Ch, string Name, double Deg)[] { (1, "N", -90), (2, "E", 0), (3, "S", 90), (4, "W", 180) };
+        float tNow = env.WaveProgress * env.Core.DurationSeconds;
+        foreach (var (ch, name, deg) in buoys)
+        {
+            double a = deg * Math.PI / 180.0;
+            double bx = cx + Math.Cos(a) * (maxR * 0.94);
+            double by = cy + Math.Sin(a) * (maxR * 0.94);
+
+            bool active = false;
+            if (res != null && !res.IsSilence)
+            {
+                foreach (var ev in res.Events)
+                    if (ev.Source == ch && MathF.Abs(tNow - ev.Timestamp) < 0.09f)
+                        active = true;
+            }
+            if (active)
+                DrawRadialGlow(dc, new Point(bx, by), 28, Color.FromRgb(251, 191, 36), 0.65);
+
+            dc.DrawEllipse(active ? AmberBrush : new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                new Pen(active ? Brushes.White : CyanGlow, 1.4), new Point(bx, by), active ? 10 : 7, active ? 10 : 7);
+            dc.DrawText(new FormattedText(name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 11, active ? AmberBrush : CyanGlow, dpi),
+                new Point(cx + Math.Cos(a) * (maxR + 18) - 5, cy + Math.Sin(a) * (maxR + 18) - 7));
+        }
+
+        if (res == null || res.IsSilence)
+        {
+            var silTxt = new FormattedText("🔇 SILENCE — 0 SynOps (0 µs work)", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 16, new SolidColorBrush(Color.FromRgb(167, 139, 250)), dpi);
+            dc.DrawText(silTxt, new Point(cx - silTxt.Width / 2, cy - maxR - 30));
+            return;
+        }
+
+        // Animated target trajectory matching class (CW/CCW & Approach/Retreat)
+        bool retreat = res.GameClass is 1 or 3;
+        bool ccw = res.GameClass is 2 or 3;
+        float p = env.WaveProgress;
+        double targetAngle = (ccw ? (180 - p * 270) : (-90 + p * 270)) * Math.PI / 180.0;
+        double targetR = maxR * (retreat ? (0.28 + 0.62 * p) : (0.90 - 0.62 * p));
+        double tx = cx + Math.Cos(targetAngle) * targetR;
+        double ty = cy + Math.Sin(targetAngle) * targetR;
+        Color tCol = env.IsImpactFlash ? (env.LastWaveWon ? Color.FromRgb(52, 211, 153) : Color.FromRgb(248, 113, 113)) : Color.FromRgb(244, 114, 182);
+        DrawRadialGlow(dc, new Point(tx, ty), 26, tCol, 0.60);
+        dc.DrawEllipse(new SolidColorBrush(tCol), RoyaleLootPen, new Point(tx, ty), 9, 9);
+        string arrowHint = retreat ? "OUT ↗" : "IN ↘";
+        dc.DrawText(new FormattedText(arrowHint, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10, new SolidColorBrush(tCol), dpi), new Point(tx + 12, ty - 7));
+
+        // Right-side maneuver prediction panel
+        double px = cx + maxR + 52;
+        double pw = Math.Max(140, w - px - 18);
+        double py = 86;
+        double ph = Math.Max(46, (h - 140) / 4.0);
+        for (int i = 0; i < 4; i++)
+        {
+            double gy = py + i * ph + 4;
+            double gh = ph - 10;
+            bool isTarget = res.GameClass == i;
+            bool isPred = res.PredictedK3 == i;
+            float prob = res.ProbsK3[i];
+            Color bc = env.IsImpactFlash
+                ? (isTarget && isPred ? Color.FromRgb(52, 211, 153) : isTarget ? Color.FromRgb(56, 189, 248) : isPred ? Color.FromRgb(248, 113, 113) : Color.FromRgb(51, 65, 85))
+                : (isPred ? Color.FromRgb(251, 191, 36) : Color.FromRgb(51, 65, 85));
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb((byte)(35 + prob * 115), bc.R, bc.G, bc.B)),
+                new Pen(new SolidColorBrush(bc), isPred || (env.IsImpactFlash && isTarget) ? 2.6 : 1.2), new Rect(px, gy, pw, gh), 7, 7);
+            dc.DrawText(new FormattedText($"{(isTarget && env.IsImpactFlash ? "★ " : "")}{env.ActionLabels[i]}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 10.8, Brushes.White, dpi), new Point(px + 10, gy + 7));
+            dc.DrawText(new FormattedText($"K=3: {prob * 100:F0}%  |  K=1: {res.ProbsK1[i] * 100:F0}%", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 9.8, isPred ? AmberBrush : RoyaleHistTextBrush, dpi), new Point(px + 10, gy + 25));
+        }
+
+        string status = env.IsImpactFlash
+            ? (env.LastWaveWon
+                ? $"✓ INTERCEPTED! True = {env.ActionLabels[res.GameClass]}  |  K=3 predicted {env.ActionLabels[res.PredictedK3]}"
+                : $"✗ MISSED! True = {env.ActionLabels[res.GameClass]}  |  K=3 predicted {env.ActionLabels[res.PredictedK3]}")
+            : $"Watch the N/E/S/W buoys flash & the target move ({(ccw ? "CCW" : "CW")}, {(retreat ? "retreating" : "approaching")})...";
+        dc.DrawText(new FormattedText(status, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, HudFont, 12.5,
+            env.IsImpactFlash ? (env.LastWaveWon ? EmeraldBrush : CoralBrush) : RoyaleHistTextBrush, dpi), new Point(22, h - 30));
     }
 }

@@ -76,12 +76,6 @@ public partial class MainWindow : Window
         win.Show();
     }
 
-    private void TemporalLabButton_Click(object sender, RoutedEventArgs e)
-    {
-        var win = new Views.TemporalGamesWindow { Owner = this };
-        win.Show();
-    }
-
     private async void RecordGifButton_Click(object sender, RoutedEventArgs e)
     {
         if (!_gifRecorder.IsRecording)

@@ -16,7 +16,7 @@ namespace NeuroLab.ViewModels;
 public sealed class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly Engine103KnnAdapter _adapter = new();
-    private readonly ExperienceBuffer _buffer = new(4096);
+    private readonly ExperienceBuffer _buffer = new(32768);
     private readonly EvaluationService _evaluation = new();
     private readonly TrainingController _controller;
     private readonly DispatcherTimer _timer;
@@ -32,6 +32,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private readonly LanderEnvironment _lander = new();
     private readonly BattleRoyaleEnvironment _royale = new();
     private readonly InfiltratorEnvironment _infiltrator = new();
+    private readonly PulseEnvironment _pulse = new();
+    private readonly SonarEnvironment _sonar = new();
 
     private IGameEnvironment _currentGame;
     private int _lastSelectedAction = -1;
@@ -61,6 +63,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public bool IsLanderSelected => _currentGame is LanderEnvironment;
     public bool IsRoyaleSelected => _currentGame is BattleRoyaleEnvironment;
     public bool IsInfiltratorSelected => _currentGame is InfiltratorEnvironment;
+    public bool IsPulseSelected => _currentGame is PulseEnvironment;
+    public bool IsSonarSelected => _currentGame is SonarEnvironment;
 
     private bool _isRunning;
     public bool IsRunning
@@ -117,7 +121,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         set => SetProperty(ref _hiddenLayersText, value);
     }
 
-    private float _learningRate = 0.008f;
+    private float _learningRate = 0.002f;
     public float LearningRate
     {
         get => _learningRate;
@@ -559,10 +563,12 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             "lander" => _lander,
             "royale" => _royale,
             "infiltrator" => _infiltrator,
+            "pulse" => _pulse,
+            "sonar" => _sonar,
             _ => _pong
         };
 
-        _timer.Interval = (_currentGame is PongEnvironment || _currentGame is RacerEnvironment || _currentGame is LanderEnvironment || _currentGame is DodgeEnvironment || _currentGame is CatchEnvironment || _currentGame is DroneEnvironment || _currentGame is BattleRoyaleEnvironment)
+        _timer.Interval = (_currentGame is PongEnvironment || _currentGame is RacerEnvironment || _currentGame is LanderEnvironment || _currentGame is DodgeEnvironment || _currentGame is CatchEnvironment || _currentGame is DroneEnvironment || _currentGame is BattleRoyaleEnvironment || _currentGame is PulseEnvironment || _currentGame is SonarEnvironment)
             ? TimeSpan.FromMilliseconds(28)
             : ((_currentGame is EcosystemEnvironment || _currentGame is InfiltratorEnvironment)
                 ? TimeSpan.FromMilliseconds(45)
@@ -579,6 +585,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsLanderSelected));
         OnPropertyChanged(nameof(IsRoyaleSelected));
         OnPropertyChanged(nameof(IsInfiltratorSelected));
+        OnPropertyChanged(nameof(IsPulseSelected));
+        OnPropertyChanged(nameof(IsSonarSelected));
 
         RebuildNetwork();
     }
@@ -618,7 +626,10 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _currentGame.Reset();
         if (_currentGame is PongEnvironment p) p.ResetMatchScores();
         if (_currentGame is InfiltratorEnvironment inf) inf.ResetStats();
+        if (_currentGame is PulseEnvironment pe) pe.ResetBrain(103);
+        if (_currentGame is SonarEnvironment se) se.ResetBrain(207);
         _controller.ResetEpisodeAccumulators();
+        _controller.ResetBestCheckpoint();
         _lastSelectedAction = -1;
 
         RefreshKpis(0, 0);
@@ -630,6 +641,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         _evaluation.Clear();
         _controller.ResetEpisodeAccumulators();
+        _controller.ResetBestCheckpoint();
         if (_currentGame is PongEnvironment p) p.ResetMatchScores();
         if (_currentGame is InfiltratorEnvironment inf) inf.ResetStats();
         _currentGame.Reset();
@@ -646,6 +658,55 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         double lastLat = 0;
         long lastSpikes = 0;
 
+        if (_currentGame is PulseEnvironment or SonarEnvironment)
+        {
+            for (int i = 0; i < steps; i++)
+            {
+                StepOutcome outcome;
+                double latMs;
+                long spikes;
+                int selAction;
+                float loss;
+                if (_currentGame is PulseEnvironment pe)
+                {
+                    outcome = pe.AdvanceFrame(IsTrainingLive);
+                    latMs = pe.LastLatencyMs;
+                    spikes = pe.LastHiddenEvents;
+                    selAction = pe.LastResult?.PredictedK3 ?? -1;
+                    loss = pe.LastLoss;
+                }
+                else
+                {
+                    var se = (SonarEnvironment)_currentGame;
+                    outcome = se.AdvanceFrame(IsTrainingLive);
+                    latMs = se.LastLatencyMs;
+                    spikes = se.LastHiddenEvents;
+                    selAction = se.LastResult?.PredictedK3 ?? -1;
+                    loss = se.LastLoss;
+                }
+                _lastSelectedAction = selAction;
+                lastLat = latMs;
+                lastSpikes = spikes;
+                if (outcome.EpisodeEnded)
+                {
+                    _evaluation.RecordEpisode(new EpisodeMetric(
+                        _evaluation.TotalEpisodes + 1,
+                        outcome.Score,
+                        outcome.Reward,
+                        outcome.IsSuccess ? 1.0 : 0.0,
+                        loss,
+                        latMs,
+                        spikes,
+                        outcome.IsSuccess));
+                    _currentGame.Reset();
+                    break;
+                }
+            }
+            RefreshKpis(lastLat, lastSpikes);
+            VisualsUpdated?.Invoke();
+            return;
+        }
+
         for (int i = 0; i < steps; i++)
         {
             var (pred, outcome, _) = _controller.StepOnce(_currentGame, IsTrainingLive);
@@ -657,6 +718,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             {
                 _explorationRate = _controller.Config.ExplorationRate;
                 OnPropertyChanged(nameof(ExplorationRate));
+            }
+            if (_controller.Config.DecayLearningRate && Math.Abs(_learningRate - _controller.Config.LearningRate) > 1e-6f)
+            {
+                _learningRate = _controller.Config.LearningRate;
+                OnPropertyChanged(nameof(LearningRate));
             }
 
             // Update race details immediately when a lap is completed
@@ -697,6 +763,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                 _explorationRate = _controller.Config.ExplorationRate;
                 OnPropertyChanged(nameof(ExplorationRate));
             }
+            if (_controller.Config.DecayLearningRate && Math.Abs(_learningRate - _controller.Config.LearningRate) > 1e-6f)
+            {
+                _learningRate = _controller.Config.LearningRate;
+                OnPropertyChanged(nameof(LearningRate));
+            }
             VisualsUpdated?.Invoke();
         });
 
@@ -704,8 +775,33 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         try
         {
-            await _controller.RunHeadlessEpisodesAsync(_currentGame, episodes, train, progress, stopTarget, _headlessCts.Token);
-            StatusText = train ? "TRAINING COMPLETE" : "EVALUATION COMPLETE";
+            if (_currentGame is PulseEnvironment pe)
+            {
+                int rounds = Math.Max(episodes, 100);
+                await Task.Run(() => pe.TrainBatchAndEval(rounds, train), _headlessCts.Token);
+                _evaluation.RecordEpisode(new EpisodeMetric(
+                    _evaluation.TotalEpisodes + 1, pe.LastEvalK3 * 100.0, pe.LastEvalK3,
+                    pe.LastEvalK3, pe.LastLoss, pe.LastLatencyMs, pe.LastHiddenEvents, pe.LastEvalK3 >= 0.70));
+                StatusText = train
+                    ? $"TEMPORAL K=3: {pe.LastEvalK3 * 100:F1}% | K=1: {pe.LastEvalK1 * 100:F1}% | SHUF: {pe.LastEvalShuffle * 100:F1}%"
+                    : $"EVAL K=3: {pe.LastEvalK3 * 100:F1}% | K=1: {pe.LastEvalK1 * 100:F1}% | SHUF: {pe.LastEvalShuffle * 100:F1}%";
+            }
+            else if (_currentGame is SonarEnvironment se)
+            {
+                int rounds = Math.Max(episodes, 100);
+                await Task.Run(() => se.TrainBatchAndEval(rounds, train), _headlessCts.Token);
+                _evaluation.RecordEpisode(new EpisodeMetric(
+                    _evaluation.TotalEpisodes + 1, se.LastEvalK3 * 100.0, se.LastEvalK3,
+                    se.LastEvalK3, se.LastLoss, se.LastLatencyMs, se.LastHiddenEvents, se.LastEvalK3 >= 0.60));
+                StatusText = train
+                    ? $"TEMPORAL K=3: {se.LastEvalK3 * 100:F1}% | K=1: {se.LastEvalK1 * 100:F1}% | SHUF: {se.LastEvalShuffle * 100:F1}%"
+                    : $"EVAL K=3: {se.LastEvalK3 * 100:F1}% | K=1: {se.LastEvalK1 * 100:F1}% | SHUF: {se.LastEvalShuffle * 100:F1}%";
+            }
+            else
+            {
+                await _controller.RunHeadlessEpisodesAsync(_currentGame, episodes, train, progress, stopTarget, _headlessCts.Token);
+                StatusText = train ? "TRAINING COMPLETE" : "EVALUATION COMPLETE";
+            }
         }
         catch (OperationCanceledException)
         {
